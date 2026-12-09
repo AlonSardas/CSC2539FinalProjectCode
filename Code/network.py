@@ -3,16 +3,20 @@ import torch.nn as nn
 
 
 class DisplacementMLP(nn.Module):
-    """MLP mapping in-plane parameters (x, y) to displacements (ux, uy, uz).
+    """MLP mapping in-plane parameters (x, y) and a stitch pattern to displacements (ux, uy, uz).
 
     Follows the architecture of Bastek & Kochmann (2023): a standard
     feedforward network with 3 hidden layers of 50 neurons and GELU activations.
     Unlike the paper, there are no rotation outputs (thetas).
+
+    The pattern (values in [-1, 1]) is an extra input of size `pattern_dim`
+    (1 for a per-point stitch value, Nx*Ny for the whole flattened pattern).
+    It is just concatenated to (x, y); the geometry only differentiates w.r.t. (x, y).
     """
 
     def __init__(
         self,
-        in_dim: int = 2,
+        pattern_dim: int = 1,
         out_dim: int = 3,
         hidden_dim: int = 50,
         num_hidden_layers: int = 3,
@@ -20,7 +24,7 @@ class DisplacementMLP(nn.Module):
     ):
         super().__init__()
         layers = []
-        d = in_dim
+        d = 2 + pattern_dim
         for _ in range(num_hidden_layers):
             layers += [nn.Linear(d, hidden_dim), nn.GELU()]
             d = hidden_dim
@@ -32,6 +36,8 @@ class DisplacementMLP(nn.Module):
             nn.init.zeros_(self.out.weight)
             nn.init.zeros_(self.out.bias)
 
-    def forward(self, xy: torch.Tensor) -> torch.Tensor:
-        """xy: (N, 2) -> displacements (N, 3)."""
-        return self.out(self.hidden(xy))
+    def forward(self, xy: torch.Tensor, pattern: torch.Tensor) -> torch.Tensor:
+        """xy: (N, 2), pattern: (N, pattern_dim) or (pattern_dim,) -> displacements (N, 3)."""
+        if pattern.dim() == 1:
+            pattern = pattern.expand(xy.shape[0], -1)
+        return self.out(self.hidden(torch.cat([xy, pattern], dim=1)))
