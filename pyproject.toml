@@ -4,7 +4,7 @@ version = "1.0.0"
 description = "Inverse design of knit and purl stitches using neural fields (CSC2539 final project)"
 readme = "README.md"
 requires-python = "==3.14.*"
-dependencies = ["torch==2.15.0"]
+dependencies = ["torch==2.15.0", "matplotlib==3.11.2"]
 
 [tool.uv]
 package = false

@@ -78,3 +78,25 @@ def test_pattern_receives_gradient():
     model = DisplacementMLP(zero_last_layer=False)
     KnitEnergy().compute_energy_density(model, torch.rand(8, 2) * 3, pattern).mean().backward()
     assert pattern.grad is not None and pattern.grad.abs().sum() > 0
+
+
+def test_interpolate_pattern_cell_size():
+    pattern = torch.arange(4).float().add(0.5).expand(3, 4).contiguous()
+    # cells are 2 wide: the value at x is the 1-wide result at x / 2
+    xy = torch.tensor([[1.0, 1.0], [2.5, 4.0], [7.0, 0.5]])
+    torch.testing.assert_close(
+        interpolate_pattern(pattern, xy, (2.0, 3.0)), interpolate_pattern(pattern, xy / torch.tensor([2.0, 3.0]))
+    )
+
+
+def test_total_energy_scales_with_stitch_size_and_kappa():
+    model, pattern = DisplacementMLP(), torch.ones(3, 4)
+    xy = torch.rand(8, 2) * 3
+    a = KnitEnergy(dx=1.0, dy=1.0).compute_total_energy(model, xy, pattern)
+    b = KnitEnergy(dx=1.4, dy=1.2).compute_total_energy(model, xy, pattern)
+    torch.testing.assert_close(b, a * 1.4 * 1.2)
+
+    # flat sheet, constant s: bending only, so the energy is quadratic in kappa
+    half = KnitEnergy(kappa=0.5).compute_total_energy(model, xy, pattern)
+    full = KnitEnergy(kappa=1.0).compute_total_energy(model, xy, pattern)
+    torch.testing.assert_close(half, full / 4)

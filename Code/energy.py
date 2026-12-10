@@ -52,20 +52,24 @@ def compute_thin_shell_energy_density(
     )
 
 
-def interpolate_pattern(pattern: torch.Tensor, xy: torch.Tensor) -> torch.Tensor:
+def interpolate_pattern(
+    pattern: torch.Tensor, xy: torch.Tensor, cell_size: tuple[float, float] = (1.0, 1.0)
+) -> torch.Tensor:
     """Bilinearly interpolate the stitch pattern at the points xy.
 
     pattern: (Ny, Nx) values, one per cell (rows = y, columns = x). Cell (j, i)
-        covers [i, i+1] x [j, j+1] and its value sits at the cell center.
-        Outside the cell centers the values are clamped to the border.
-    xy: (N, 2) points in [0, Nx] x [0, Ny]. Treated as constants: no gradient
+        covers [i*dx, (i+1)*dx] x [j*dy, (j+1)*dy], with (dx, dy) = cell_size, and its
+        value sits at the cell center. Outside the cell centers the values are clamped
+        to the border.
+    xy: (N, 2) points in [0, Nx*dx] x [0, Ny*dy]. Treated as constants: no gradient
         flows to xy, only to the pattern.
 
     Returns: (N,) interpolated values.
     """
     Ny, Nx = pattern.shape
     xy = xy.detach()
-    xy_normalized = torch.stack([2 * xy[:, 0] / Nx - 1, 2 * xy[:, 1] / Ny - 1], dim=-1)
+    dx, dy = cell_size
+    xy_normalized = torch.stack([2 * xy[:, 0] / (Nx * dx) - 1, 2 * xy[:, 1] / (Ny * dy) - 1], dim=-1)
     # grid_sample expects 4D inputs: image (batch, channels, H, W) and sampling
     # locations (batch, H_out, W_out, 2) in [-1, 1]. We use one image, one channel,
     # and a single row of N locations, hence the [None, None] and out[0, 0, 0].
@@ -83,14 +87,31 @@ class KnitEnergy:
     """Thin-shell energy of a knit/purl sheet: stores the material properties.
 
     The reference metric is a0 = I and the preferred principal curvatures are
-    (kappa_x, kappa_y) = (s, -s), i.e. b0 = -diag(s, -s), where s(x, y) in [-1, 1]
-    is the interpolated stitch pattern (s = -1: knit, s = 1: purl).
+    (kappa_x, kappa_y) = kappa * (s, -s), i.e. b0 = -kappa * diag(s, -s), where
+    s(x, y) in [-1, 1] is the interpolated stitch pattern (s = -1: knit, s = 1: purl).
+    A stitch is dx by dy in size.
     """
 
-    def __init__(self, h: float = 0.5, nu: float = 0.4, young: float = 1.0):
+    def __init__(
+        self,
+        h: float = 0.5,
+        nu: float = 0.4,
+        young: float = 1.0,
+        dx: float = 1.4,
+        dy: float = 1.2,
+        kappa: float = 1.0,
+    ):
         self.h = h
         self.nu = nu
         self.young = young
+        self.dx = dx
+        self.dy = dy
+        self.kappa = kappa
+
+    def domain_size(self, pattern: torch.Tensor) -> tuple[float, float]:
+        """(Lx, Ly) = (Nx * dx, Ny * dy) for a (Ny, Nx) pattern."""
+        Ny, Nx = pattern.shape
+        return Nx * self.dx, Ny * self.dy
 
     def compute_energy_density(
         self, model, xy: torch.Tensor, pattern: torch.Tensor
@@ -100,9 +121,20 @@ class KnitEnergy:
         pattern: (Ny, Nx) stitch grid. The model receives the interpolated
         pattern value at each point as its pattern input, shape (N, 1).
         """
-        s = interpolate_pattern(pattern, xy)
+        s = interpolate_pattern(pattern, xy, (self.dx, self.dy))
         a0 = torch.eye(2, dtype=xy.dtype, device=xy.device)
-        b0 = -torch.diag_embed(torch.stack([s, -s], dim=1))
+        b0 = -self.kappa * torch.diag_embed(torch.stack([s, -s], dim=1))
         return compute_thin_shell_energy_density(
             model, xy, s[:, None], a0, b0, self.h, self.nu, self.young
         )
+
+    def compute_total_energy(self, model, xy: torch.Tensor, pattern: torch.Tensor) -> torch.Tensor:
+        """Total energy over [0, Lx] x [0, Ly], from uniformly distributed points xy (N, 2).
+
+        pattern: (Ny, Nx) stitch grid.
+        """
+        Lx, Ly = self.domain_size(pattern)
+        density = self.compute_energy_density(model, xy, pattern)
+        # true: area_param * mean(density * sqrt(det a0)); a0 = I gives sqrt(det a0) = 1,
+        # so it is just Lx * Ly * mean(density)
+        return Lx * Ly * density.mean()

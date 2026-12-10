@@ -12,6 +12,9 @@ class DisplacementMLP(nn.Module):
     The pattern (values in [-1, 1]) is an extra input of size `pattern_dim`
     (1 for a per-point stitch value, Nx*Ny for the whole flattened pattern).
     It is just concatenated to (x, y); the geometry only differentiates w.r.t. (x, y).
+
+    `domain_size` = (Lx, Ly): xy is divided by it inside the network so the MLP sees
+    inputs of order 1. Derivatives w.r.t. the original xy are unaffected (chain rule).
     """
 
     def __init__(
@@ -21,8 +24,10 @@ class DisplacementMLP(nn.Module):
         hidden_dim: int = 50,
         num_hidden_layers: int = 3,
         zero_last_layer: bool = True,
+        domain_size: tuple[float, float] = (1.0, 1.0),
     ):
         super().__init__()
+        self.register_buffer("domain_size", torch.tensor(domain_size), persistent=False)
         layers = []
         d = 2 + pattern_dim
         for _ in range(num_hidden_layers):
@@ -40,4 +45,4 @@ class DisplacementMLP(nn.Module):
         """xy: (N, 2), pattern: (N, pattern_dim) or (pattern_dim,) -> displacements (N, 3)."""
         if pattern.dim() == 1:
             pattern = pattern.expand(xy.shape[0], -1)
-        return self.out(self.hidden(torch.cat([xy, pattern], dim=1)))
+        return self.out(self.hidden(torch.cat([xy / self.domain_size, pattern], dim=1)))
