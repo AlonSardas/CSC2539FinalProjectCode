@@ -1,6 +1,6 @@
 import torch
 
-from energy import compute_thin_shell_energy_density
+from energy import KnitEnergy, compute_thin_shell_energy_density, interpolate_pattern
 from network import DisplacementMLP
 
 
@@ -35,3 +35,46 @@ def test_energy_is_differentiable_wrt_parameters():
     # the last bias is a rigid translation of the whole surface: no effect on the energy
     for name, p in model.named_parameters():
         assert (p.grad is None) == (name == "out.bias")
+
+
+def test_interpolate_pattern_bilinear_ramp():
+    # value = column center x_c = i + 0.5 -> exactly linear in x between centers
+    pattern = torch.arange(4).float().add(0.5).expand(3, 4).contiguous()
+    xy = torch.tensor([[0.5, 1.0], [1.25, 2.0], [2.9, 0.1], [0.1, 1.0], [3.9, 1.0]])
+    s = interpolate_pattern(pattern, xy)
+    torch.testing.assert_close(s, torch.tensor([0.5, 1.25, 2.9, 0.5, 3.5]))  # border clamped
+
+
+def test_knit_energy_constant_pattern():
+    h, nu, young = 0.2, 0.3, 2.0
+    energy = KnitEnergy(h, nu, young)
+    pattern = torch.ones(3, 4)
+    xy = torch.rand(8, 2) * torch.tensor([4.0, 3.0])
+    u = energy.compute_energy_density(DisplacementMLP(), xy, pattern)
+    # s = 1: a0^{-1}(b - b0) = diag(1, -1) -> tr = 0, tr(M^2) = 2
+    norm_sq = young / (1 + nu) * 2
+    torch.testing.assert_close(u, torch.full((8,), 0.5 * h**3 / 12 * norm_sq), rtol=1e-5, atol=0)
+
+
+def test_pattern_value_is_constant_for_the_geometry():
+    # surface z = s with s the model's pattern input: derivatives are taken w.r.t.
+    # xy at fixed s, so the geometry is flat and the energy equals that of a flat network
+    class ZFromPattern:
+        def __call__(self, xy, pattern):
+            zeros = torch.zeros_like(pattern[:, 0])
+            return torch.stack([zeros, zeros, pattern[:, 0]], dim=1)
+
+    pattern = torch.linspace(-1, 1, 12).reshape(3, 4)
+    xy = torch.rand(8, 2) * torch.tensor([4.0, 3.0])
+    energy = KnitEnergy()
+    u = energy.compute_energy_density(ZFromPattern(), xy, pattern)
+    u_flat = energy.compute_energy_density(DisplacementMLP(), xy, pattern)
+    assert u_flat.abs().min() > 0
+    torch.testing.assert_close(u, u_flat)
+
+
+def test_pattern_receives_gradient():
+    pattern = torch.rand(3, 4, requires_grad=True)
+    model = DisplacementMLP(zero_last_layer=False)
+    KnitEnergy().compute_energy_density(model, torch.rand(8, 2) * 3, pattern).mean().backward()
+    assert pattern.grad is not None and pattern.grad.abs().sum() > 0

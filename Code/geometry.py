@@ -6,8 +6,12 @@ def _grad(f: torch.Tensor, xy: torch.Tensor) -> torch.Tensor:
 
     Points are independent, so grad of the sum gives each point's own gradient.
     create_graph=True keeps the result differentiable (needed for training).
+    If f does not depend on xy, the gradient is zero.
     """
-    return torch.autograd.grad(f.sum(), xy, create_graph=True)[0]
+    if not f.requires_grad:
+        return torch.zeros_like(xy)
+    g = torch.autograd.grad(f.sum(), xy, create_graph=True, allow_unused=True)[0]
+    return torch.zeros_like(xy) if g is None else g
 
 
 def surface(model, xy: torch.Tensor, pattern: torch.Tensor) -> torch.Tensor:

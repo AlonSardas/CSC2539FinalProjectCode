@@ -50,3 +50,59 @@ def compute_thin_shell_energy_density(
         h / 4 * elastic_norm_sq(stretching, nu, young)
         + h**3 / 12 * elastic_norm_sq(bending, nu, young)
     )
+
+
+def interpolate_pattern(pattern: torch.Tensor, xy: torch.Tensor) -> torch.Tensor:
+    """Bilinearly interpolate the stitch pattern at the points xy.
+
+    pattern: (Ny, Nx) values, one per cell (rows = y, columns = x). Cell (j, i)
+        covers [i, i+1] x [j, j+1] and its value sits at the cell center.
+        Outside the cell centers the values are clamped to the border.
+    xy: (N, 2) points in [0, Nx] x [0, Ny]. Treated as constants: no gradient
+        flows to xy, only to the pattern.
+
+    Returns: (N,) interpolated values.
+    """
+    Ny, Nx = pattern.shape
+    xy = xy.detach()
+    xy_normalized = torch.stack([2 * xy[:, 0] / Nx - 1, 2 * xy[:, 1] / Ny - 1], dim=-1)
+    # grid_sample expects 4D inputs: image (batch, channels, H, W) and sampling
+    # locations (batch, H_out, W_out, 2) in [-1, 1]. We use one image, one channel,
+    # and a single row of N locations, hence the [None, None] and out[0, 0, 0].
+    out = torch.nn.functional.grid_sample(
+        pattern[None, None],
+        xy_normalized[None, None],
+        mode="bilinear",
+        padding_mode="border",
+        align_corners=False,
+    )
+    return out[0, 0, 0]
+
+
+class KnitEnergy:
+    """Thin-shell energy of a knit/purl sheet: stores the material properties.
+
+    The reference metric is a0 = I and the preferred principal curvatures are
+    (kappa_x, kappa_y) = (s, -s), i.e. b0 = -diag(s, -s), where s(x, y) in [-1, 1]
+    is the interpolated stitch pattern (s = -1: knit, s = 1: purl).
+    """
+
+    def __init__(self, h: float = 0.5, nu: float = 0.4, young: float = 1.0):
+        self.h = h
+        self.nu = nu
+        self.young = young
+
+    def compute_energy_density(
+        self, model, xy: torch.Tensor, pattern: torch.Tensor
+    ) -> torch.Tensor:
+        """Energy density at the points xy, shape (N,).
+
+        pattern: (Ny, Nx) stitch grid. The model receives the interpolated
+        pattern value at each point as its pattern input, shape (N, 1).
+        """
+        s = interpolate_pattern(pattern, xy)
+        a0 = torch.eye(2, dtype=xy.dtype, device=xy.device)
+        b0 = -torch.diag_embed(torch.stack([s, -s], dim=1))
+        return compute_thin_shell_energy_density(
+            model, xy, s[:, None], a0, b0, self.h, self.nu, self.young
+        )
