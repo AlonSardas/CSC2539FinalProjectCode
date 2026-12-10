@@ -8,12 +8,13 @@ PROJECT = ROOT.parent
 sys.path.insert(0, str(ROOT / "Code"))
 
 import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
 from energy import KnitEnergy, interpolate_pattern  # noqa: E402
 from geometry import compute_fundamental_forms, surface  # noqa: E402
 from network import DisplacementMLP  # noqa: E402
+from patterns import load_knit_pattern  # noqa: E402
+from plotting import plot_energy_maps, plot_result  # noqa: E402
 from train import sample_points, train_adam, train_lbfgs  # noqa: E402
 
 
@@ -62,8 +63,13 @@ def summarize(model, knit_energy, pattern, history, final_energy):
 
 
 def main(args):
-    pattern = brick_pattern(args.size, args.size)
-    knit_energy = KnitEnergy(kappa=args.kappa)
+    if args.pattern_file:
+        pattern = load_knit_pattern(args.pattern_file)
+        tag = Path(args.pattern_file).stem
+    else:
+        pattern = brick_pattern(args.size, args.size)
+        tag = f"{args.size}x{args.size}"
+    knit_energy = KnitEnergy(kappa=args.kappa, derivatives=args.derivatives)
     Lx, Ly = knit_energy.domain_size(pattern)
 
     print(f"pattern {tuple(pattern.shape)}, domain {Lx:.1f} x {Ly:.1f}, kappa {args.kappa}, optimizer {args.optimizer}", flush=True)
@@ -83,62 +89,46 @@ def main(args):
     print("training done; evaluating on fresh points", flush=True)
     # final energy on a fresh, larger set of points (in chunks to limit memory)
     xy = sample_points(2**15, hi=(Lx, Ly), seed=1)
-    density = torch.cat(
-        [knit_energy.compute_energy_density(model, c, pattern).detach() for c in xy.split(2**10)]
-    )
-    final_energy = (Lx * Ly * density.mean()).item()
-    print(f"energy: start {history[0]:.6g}, last {x_label} {history[-1]:.6g}, fresh points {final_energy:.6g}")
+    terms = [torch.cat(t) for t in zip(*[
+        [x.detach() for x in knit_energy.compute_energy_terms(model, c, pattern)] for c in xy.split(2**10)
+    ])]
+    final_energy = (Lx * Ly * (terms[0] + terms[1]).mean()).item()
+    final_stretching, final_bending = [(Lx * Ly * t.mean()).item() for t in terms]
+    print(f"energy: start {history[0]:.6g}, last {x_label} {history[-1]:.6g}, fresh points {final_energy:.6g} (stretching {final_stretching:.3g}, bending {final_bending:.3g})")
 
     print("computing diagnostics and figure", flush=True)
-    # final surface on a regular grid
-    n = 96
-    gx, gy = torch.meshgrid(torch.linspace(0, Lx, n), torch.linspace(0, Ly, n), indexing="xy")
-    grid_xy = torch.stack([gx.flatten(), gy.flatten()], dim=1)
-    with torch.no_grad():
-        s = interpolate_pattern(pattern, grid_xy, (knit_energy.dx, knit_energy.dy))
-        R = surface(model, grid_xy, s[:, None]).reshape(n, n, 3).numpy()
-    colors = plt.cm.coolwarm((s.reshape(n, n).numpy() + 1) / 2)
+    fig = plot_result(model, knit_energy, pattern, history, x_label, final_energy)
+    maps_fig = plot_energy_maps(model, knit_energy, pattern)
 
-    fig = plt.figure(figsize=(15, 4.5))
-    ax = fig.add_subplot(1, 3, 1)
-    ax.imshow(pattern, origin="lower", extent=(0, Lx, 0, Ly), cmap="coolwarm", vmin=-1, vmax=1)
-    ax.set_title("stitch pattern s")
-
-    ax = fig.add_subplot(1, 3, 2)
-    ax.semilogy(history, alpha=0.4 if args.optimizer == "adam" else 1.0)
-    if args.optimizer == "adam":  # noisy batch energy: also show a moving average
-        window = min(50, len(history))
-        ax.semilogy(np.arange(window - 1, len(history)), np.convolve(history, np.ones(window) / window, "valid"))
-    ax.set_xlabel(x_label)
-    ax.set_ylabel("energy")
-    ax.set_title(f"energy vs {x_label}")
-
-    ax = fig.add_subplot(1, 3, 3, projection="3d")
-    ax.plot_surface(R[..., 0], R[..., 1], R[..., 2], facecolors=colors, linewidth=0, antialiased=True)
-    ax.set_box_aspect(np.maximum(np.ptp(R.reshape(-1, 3), axis=0), 1e-3))
-    ax.set_title(f"final surface, energy = {final_energy:.4g}")
-
-    fig.tight_layout()
     run = f"steps{args.steps}_batch{args.batch}" if args.optimizer == "adam" else f"epochs{args.epochs}_points{args.points}"
-    name = f"knit_{args.size}x{args.size}_kappa{args.kappa:g}_{args.optimizer}_{run}_lr{lr:g}"
+    deriv = "" if args.derivatives == "autograd" else "_fd"
+    name = f"knit_{tag}_kappa{args.kappa:g}_{args.optimizer}_{run}_lr{lr:g}{deriv}"
     fig_path = PROJECT / "Figures" / "Tests" / f"{name}.png"
     result_path = PROJECT / "Results" / "Tests" / f"{name}.pt"
     for path in (fig_path, result_path):
         path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(fig_path, dpi=150)
-    torch.save({"state_dict": model.state_dict(), "history": history}, result_path)
-    summary = {"args": vars(args), **summarize(model, knit_energy, pattern, history, final_energy)}
+    maps_path = fig_path.with_name(fig_path.stem + "_energy_maps.png")
+    maps_fig.savefig(maps_path, dpi=150)
+    material = {k: getattr(knit_energy, k) for k in ("h", "nu", "young", "dx", "dy", "kappa")}
+    config = {"pattern": pattern, "material": material, "x_label": x_label, "final_energy": final_energy, "args": vars(args)}
+    torch.save({"state_dict": model.state_dict(), "history": history, "config": config}, result_path)
+    summary = {"args": vars(args), **summarize(model, knit_energy, pattern, history, final_energy), "energy_stretching_fresh": final_stretching, "energy_bending_fresh": final_bending, "energy_history": history}
     summary_path = result_path.with_suffix(".json")
     summary_path.write_text(json.dumps(summary, indent=2))
-    print(json.dumps(summary, indent=2))
+    print(json.dumps({k: v for k, v in summary.items() if k != "energy_history"}, indent=2))
     for path in (fig_path, result_path, summary_path):
         print("saved", path.relative_to(PROJECT))
-    plt.show()
+    if args.show:
+        plt.show()
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--size", type=int, default=16, help="stitches per side")
+    parser.add_argument("--pattern-file", default=None, help="K/P pattern file (one patch, tiling header ignored)")
+    parser.add_argument("--size", type=int, default=16, help="brick pattern: stitches per side (if no --pattern-file)")
+    parser.add_argument("--show", action="store_true", help="open the interactive figure at the end")
+    parser.add_argument("--derivatives", choices=["autograd", "finite_difference"], default="autograd")
     parser.add_argument("--kappa", type=float, default=1.0, help="scale of the preferred curvature")
     parser.add_argument("--optimizer", choices=["lbfgs", "adam"], default="lbfgs")
     parser.add_argument("--lr", type=float, default=None, help="default: 1 (lbfgs), 1e-3 (adam)")

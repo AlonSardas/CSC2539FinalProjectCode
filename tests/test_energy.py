@@ -100,3 +100,12 @@ def test_total_energy_scales_with_stitch_size_and_kappa():
     half = KnitEnergy(kappa=0.5).compute_total_energy(model, xy, pattern)
     full = KnitEnergy(kappa=1.0).compute_total_energy(model, xy, pattern)
     torch.testing.assert_close(half, full / 4)
+
+
+def test_stretching_and_bending_terms_add_up_to_the_density():
+    # flat network on a curved reference: no stretching, only bending
+    energy, model, pattern = KnitEnergy(), DisplacementMLP(), torch.ones(3, 4)
+    xy = torch.rand(8, 2) * 3
+    stretching, bending = energy.compute_energy_terms(model, xy, pattern)
+    assert torch.all(stretching == 0) and torch.all(bending > 0)
+    torch.testing.assert_close(stretching + bending, energy.compute_energy_density(model, xy, pattern))

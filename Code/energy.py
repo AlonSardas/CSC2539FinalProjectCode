@@ -1,6 +1,6 @@
 import torch
 
-from geometry import compute_fundamental_forms
+from geometry import FUNDAMENTAL_FORMS, compute_fundamental_forms
 
 
 def elastic_norm_sq(M: torch.Tensor, nu: float, young: float = 1.0) -> torch.Tensor:
@@ -13,7 +13,7 @@ def elastic_norm_sq(M: torch.Tensor, nu: float, young: float = 1.0) -> torch.Ten
     return young / (1 + nu) * (nu / (1 - nu) * tr**2 + tr_sq)
 
 
-def compute_thin_shell_energy_density(
+def compute_thin_shell_energy_terms(
     model,
     xy: torch.Tensor,
     pattern: torch.Tensor,
@@ -22,8 +22,10 @@ def compute_thin_shell_energy_density(
     h: float,
     nu: float,
     young: float = 1.0,
-) -> torch.Tensor:
-    """Thin-shell (FvK) energy density per unit reference area, the integrand of
+    forms=compute_fundamental_forms,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """The stretching and bending parts of the thin-shell (FvK) energy density per unit
+    reference area, i.e. the two terms of the integrand of
 
         U = int 1/2 [ h/4   ||a0^{-1} (a - a0)||_e^2
                     + h^3/12 ||a0^{-1} (b - b0)||_e^2 ] dA
@@ -35,21 +37,29 @@ def compute_thin_shell_energy_density(
         xy: (N, 2) points.
         a0, b0: reference forms, (N, 2, 2) or (2, 2) (broadcast to all points).
         h: thickness.  nu: Poisson ratio.  young: Young's modulus.
+        forms: function computing the fundamental forms (see geometry.FUNDAMENTAL_FORMS).
 
     Returns:
-        (N,) energy density.
+        (stretching, bending): two (N,) tensors.
     """
-    a, b = compute_fundamental_forms(model, xy, pattern)
+    a, b = forms(model, xy, pattern)
     a0 = a0.expand_as(a)
     b0 = b0.expand_as(b)
 
     stretching = torch.linalg.solve(a0, a - a0)
     bending = torch.linalg.solve(a0, b - b0)
 
-    return 0.5 * (
-        h / 4 * elastic_norm_sq(stretching, nu, young)
-        + h**3 / 12 * elastic_norm_sq(bending, nu, young)
+    return (
+        0.5 * h / 4 * elastic_norm_sq(stretching, nu, young),
+        0.5 * h**3 / 12 * elastic_norm_sq(bending, nu, young),
     )
+
+
+def compute_thin_shell_energy_density(*args, **kwargs) -> torch.Tensor:
+    """Energy density at each point: stretching + bending, shape (N,). Arguments as in
+    compute_thin_shell_energy_terms."""
+    stretching, bending = compute_thin_shell_energy_terms(*args, **kwargs)
+    return stretching + bending
 
 
 def interpolate_pattern(
@@ -100,6 +110,7 @@ class KnitEnergy:
         dx: float = 1.4,
         dy: float = 1.2,
         kappa: float = 1.0,
+        derivatives: str = "autograd",
     ):
         self.h = h
         self.nu = nu
@@ -107,16 +118,17 @@ class KnitEnergy:
         self.dx = dx
         self.dy = dy
         self.kappa = kappa
+        self.forms = FUNDAMENTAL_FORMS[derivatives]  # "autograd" or "finite_difference"
 
     def domain_size(self, pattern: torch.Tensor) -> tuple[float, float]:
         """(Lx, Ly) = (Nx * dx, Ny * dy) for a (Ny, Nx) pattern."""
         Ny, Nx = pattern.shape
         return Nx * self.dx, Ny * self.dy
 
-    def compute_energy_density(
+    def compute_energy_terms(
         self, model, xy: torch.Tensor, pattern: torch.Tensor
-    ) -> torch.Tensor:
-        """Energy density at the points xy, shape (N,).
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Stretching and bending energy density at the points xy, two (N,) tensors.
 
         pattern: (Ny, Nx) stitch grid. The model receives the interpolated
         pattern value at each point as its pattern input, shape (N, 1).
@@ -124,9 +136,16 @@ class KnitEnergy:
         s = interpolate_pattern(pattern, xy, (self.dx, self.dy))
         a0 = torch.eye(2, dtype=xy.dtype, device=xy.device)
         b0 = -self.kappa * torch.diag_embed(torch.stack([s, -s], dim=1))
-        return compute_thin_shell_energy_density(
-            model, xy, s[:, None], a0, b0, self.h, self.nu, self.young
+        return compute_thin_shell_energy_terms(
+            model, xy, s[:, None], a0, b0, self.h, self.nu, self.young, self.forms
         )
+
+    def compute_energy_density(
+        self, model, xy: torch.Tensor, pattern: torch.Tensor
+    ) -> torch.Tensor:
+        """Energy density (stretching + bending) at the points xy, shape (N,)."""
+        stretching, bending = self.compute_energy_terms(model, xy, pattern)
+        return stretching + bending
 
     def compute_total_energy(self, model, xy: torch.Tensor, pattern: torch.Tensor) -> torch.Tensor:
         """Total energy over [0, Lx] x [0, Ly], from uniformly distributed points xy (N, 2).
