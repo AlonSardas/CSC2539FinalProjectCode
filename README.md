@@ -7,11 +7,11 @@ This is the code for the CSC2539 Physics Informed Neural Networks final project.
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then from this folder run one of
 
 ```bash
-uv sync --extra laptop --python 3.14    # CPU PyTorch, exact pins (uv installs Python 3.14 if it is missing)
-uv sync --extra cluster --python 3.10   # GPU PyTorch (CUDA 12.6 build) for a GPU machine with Python 3.10
+uv sync --extra laptop    # CPU PyTorch
+uv sync --extra cluster   # GPU PyTorch (CUDA 12.6 build)
 ```
 
-Add `--extra view` for the 3D viewers (pyvista).
+Add `--extra view` for the 3D viewers (pyvista). uv installs Python 3.14 if it is missing.
 
 ## Running
 
@@ -38,7 +38,7 @@ uv run python experiments/plot_history.py ../Results/Tests/<name>.json       # e
 
 ```bash
 git clone <repo> && cd <repo>
-uv sync --extra cluster --python 3.10   # the cluster Python, no download
+uv sync --extra cluster
 uv run python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
 uv run python experiments/run_knit.py --pattern-file patterns/knit_3e_squiggles.txt \
     --kappa 1 --optimizer lbfgs --epochs 100 --points 4096 --xy-only --device cuda --dtype float32
