@@ -9,7 +9,8 @@ from network import DisplacementMLP
 def sample_points(n: int, lo=(0.0, 0.0), hi=(1.0, 1.0), seed: int = 0) -> torch.Tensor:
     """Sobol collocation points in the rectangular (x, y) domain, shape (n, 2)."""
     engine = torch.quasirandom.SobolEngine(dimension=2, scramble=True, seed=seed)
-    u = engine.draw(n, dtype=torch.get_default_dtype())
+    device = torch.get_default_device()
+    u = engine.draw(n, dtype=torch.get_default_dtype()).to(device)
     lo = torch.tensor(lo)
     hi = torch.tensor(hi)
     return lo + u * (hi - lo)
@@ -21,7 +22,7 @@ def _log(name: str, i: int, n: int, energy: float, start: float) -> None:
     print(f"{name} {i}/{n}  energy {energy:.6g}  elapsed {elapsed:.0f}s  eta {eta:.0f}s", flush=True)
 
 
-def _lbfgs_epochs(model, knit_energy, xy, pattern, n_epochs, lr, log_name, epoch_offset=0, total_epochs=None, start=None, log_every=1):
+def _lbfgs_epochs(model, knit_energy, xy, pattern, n_epochs, lr, log_name, epoch_offset=0, total_epochs=None, start=None, log_every=1, snapshot_every=0, snapshots=None):
     """Run n_epochs of L-BFGS (Strong-Wolfe) from the current weights, with a fresh optimizer."""
     # As in Bastek & Kochmann (2023): PyTorch L-BFGS with Strong-Wolfe line search.
     optimizer = torch.optim.LBFGS(
@@ -47,6 +48,8 @@ def _lbfgs_epochs(model, knit_energy, xy, pattern, n_epochs, lr, log_name, epoch
         done = epoch_offset + epoch + 1
         if done % log_every == 0 or done == total_epochs:
             _log(log_name, done, total_epochs, history[-1], start)
+        if snapshot_every and done % snapshot_every == 0:
+            snapshots.append({"epoch": done, "state_dict": {k: v.clone() for k, v in model.state_dict().items()}})
     return history
 
 
@@ -60,18 +63,25 @@ def train_lbfgs(
     zero_last_layer: bool = True,
     log_every: int = 1,
     model: DisplacementMLP | None = None,
+    snapshot_every: int = 0,
+    snapshots: list | None = None,
 ):
     """Minimize the total energy with L-BFGS (Strong-Wolfe line search).
 
     One epoch is one optimizer.step, i.e. up to max_iter = 20 L-BFGS iterations.
     A ready-made model can be given (default: a new network taking the whole pattern).
+    With snapshot_every > 0, a copy of the weights after every that many epochs is appended
+    to the list `snapshots` as {"epoch", "state_dict"}.
     Returns the trained model and the energy at the start of each epoch.
     """
     domain = knit_energy.domain_size(pattern)
     torch.manual_seed(seed)
     model = model or DisplacementMLP(pattern_dim=pattern.numel(), domain_size=domain, zero_last_layer=zero_last_layer)
     xy = sample_points(n_points, hi=domain, seed=seed)
-    history = _lbfgs_epochs(model, knit_energy, xy, pattern, n_epochs, lr, "epoch", log_every=log_every)
+    history = _lbfgs_epochs(
+        model, knit_energy, xy, pattern, n_epochs, lr, "epoch", log_every=log_every,
+        snapshot_every=snapshot_every, snapshots=snapshots,
+    )
     return model, history
 
 
@@ -154,7 +164,7 @@ def train_adam(
     history = []
     start = time.perf_counter()
     for step in range(n_steps):
-        xy = engine.draw(batch_size, dtype=torch.get_default_dtype()) * size
+        xy = engine.draw(batch_size, dtype=torch.get_default_dtype()).to(size.device) * size
         optimizer.zero_grad()
         loss = knit_energy.compute_total_energy(model, xy, pattern)
         loss.backward()

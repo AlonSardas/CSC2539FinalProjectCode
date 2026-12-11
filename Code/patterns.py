@@ -4,6 +4,8 @@ import torch
 def load_knit_pattern(path) -> torch.Tensor:
     """Read a knit/purl pattern file into a (Ny, Nx) tensor: K -> -1 (knit), P -> +1 (purl).
 
+    The pattern files in patterns/ come from https://github.com/jeffersontide/knitogami2024.
+
     Whitespace-separated K/P rows; lines starting with '#' (the tiling header) are
     ignored, so only the single patch written in the file is returned. The first line
     of the file is row 0, which is the lowest y.

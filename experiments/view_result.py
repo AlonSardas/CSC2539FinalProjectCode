@@ -19,7 +19,7 @@ parser.add_argument("result", help="a .pt file written by run_knit.py")
 parser.add_argument("--per-cell", type=int, default=6, help="surface resolution per stitch")
 args = parser.parse_args()
 
-saved = torch.load(args.result)
+saved = torch.load(args.result, map_location="cpu")
 config = saved["config"]
 knit_energy = KnitEnergy(**config["material"])
 pattern = config["pattern"]

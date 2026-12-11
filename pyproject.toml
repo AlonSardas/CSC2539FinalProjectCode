@@ -4,17 +4,32 @@ version = "1.0.0"
 description = "Inverse design of knit and purl stitches using neural fields (CSC2539 final project)"
 readme = "README.md"
 requires-python = "==3.14.*"
-dependencies = ["torch==2.15.0", "matplotlib==3.11.2"]
+dependencies = ["matplotlib==3.11.2"]
+
+# exactly one of cpu / cu126 is needed (PyTorch build); view adds the 3D viewers
+[project.optional-dependencies]
+cpu = ["torch==2.15.0"]
+cu126 = ["torch==2.14.1"]
+view = ["pyvista==0.49.3", "vtk==9.7.2"]
 
 [tool.uv]
 package = false
+conflicts = [[{ extra = "cpu" }, { extra = "cu126" }]]
 
 [tool.uv.sources]
-torch = { index = "pytorch-cpu" }
+torch = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu126", extra = "cu126" },
+]
 
 [[tool.uv.index]]
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
 explicit = true
 
 [dependency-groups]

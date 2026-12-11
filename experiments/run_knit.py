@@ -1,11 +1,14 @@
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT.parent
 sys.path.insert(0, str(ROOT / "Code"))
+
+import copy  # noqa: E402
 
 import matplotlib.pyplot as plt  # noqa: E402
 import torch  # noqa: E402
@@ -18,8 +21,9 @@ from plotting import plot_energy_maps, plot_result  # noqa: E402
 from train import sample_points, train_adam, train_lbfgs, train_lbfgs_continuation  # noqa: E402
 
 
-torch.set_default_dtype(torch.float64)
-torch.set_num_threads(4)  # many small ops: more threads is slower
+def cpu_state(state_dict):
+    """A copy of a state dict on the CPU, so a result saved on a GPU loads anywhere."""
+    return {k: v.detach().cpu() for k, v in state_dict.items()}
 
 
 def brick_pattern(nx: int = 16, ny: int = 16, brick_w: int = 4, brick_h: int = 2) -> torch.Tensor:
@@ -30,6 +34,15 @@ def brick_pattern(nx: int = 16, ny: int = 16, brick_w: int = 4, brick_h: int = 2
     row = j // brick_h
     brick = (i + (row % 2) * (brick_w // 2)) // brick_w
     return 1.0 - 2.0 * ((brick + row) % 2).to(torch.get_default_dtype())
+
+
+def energy_terms(knit_energy, model, pattern, points, chunk=1024):
+    """Total stretching and bending energy of the model, from the given uniform points (in chunks)."""
+    Lx, Ly = knit_energy.domain_size(pattern)
+    terms = [torch.cat(t) for t in zip(*[
+        [x.detach() for x in knit_energy.compute_energy_terms(model, c, pattern)] for c in points.split(chunk)
+    ])]
+    return [(Lx * Ly * t.mean()).item() for t in terms]
 
 
 def summarize(model, knit_energy, pattern, history, final_energy):
@@ -63,6 +76,11 @@ def summarize(model, knit_energy, pattern, history, final_energy):
 
 
 def main(args):
+    torch.set_default_dtype(getattr(torch, args.dtype))
+    torch.set_default_device(args.device)
+    if args.device == "cpu":
+        torch.set_num_threads(4)  # many small ops: more threads is slower
+    print(f"device {args.device}, dtype {args.dtype}", flush=True)
     if args.pattern_file:
         pattern = load_knit_pattern(args.pattern_file)
         tag = Path(args.pattern_file).stem
@@ -73,7 +91,7 @@ def main(args):
     Lx, Ly = knit_energy.domain_size(pattern)
 
     print(f"pattern {tuple(pattern.shape)}, domain {Lx:.1f} x {Ly:.1f}, kappa {args.kappa}, optimizer {args.optimizer}", flush=True)
-    kappas, steps = None, None
+    kappas, steps, snapshots = None, None, None
     torch.manual_seed(0)
     model0 = DisplacementMLP(pattern_dim=0 if args.xy_only else pattern.numel(), domain_size=(Lx, Ly), zero_last_layer=False)
     if args.optimizer == "adam":
@@ -91,44 +109,58 @@ def main(args):
         x_label = "epoch"
     else:
         lr = args.lr or 1.0
+        snapshots = [] if args.snapshot_every else None
         model, history = train_lbfgs(
-            pattern, knit_energy, n_epochs=args.epochs, n_points=args.points, lr=lr, zero_last_layer=False, model=model0
+            pattern, knit_energy, n_epochs=args.epochs, n_points=args.points, lr=lr, zero_last_layer=False, model=model0,
+            snapshot_every=args.snapshot_every, snapshots=snapshots,
         )
         x_label = "epoch"
 
     print("training done; evaluating on fresh points", flush=True)
     # final energy on a fresh, larger set of points (in chunks to limit memory)
     xy = sample_points(2**15, hi=(Lx, Ly), seed=1)
-    terms = [torch.cat(t) for t in zip(*[
-        [x.detach() for x in knit_energy.compute_energy_terms(model, c, pattern)] for c in xy.split(2**10)
-    ])]
-    final_energy = (Lx * Ly * (terms[0] + terms[1]).mean()).item()
-    final_stretching, final_bending = [(Lx * Ly * t.mean()).item() for t in terms]
+    eval_xy = sample_points(2**15, hi=(Lx, Ly), seed=1)
+    final_stretching, final_bending = energy_terms(knit_energy, model, pattern, eval_xy)
+    final_energy = final_stretching + final_bending
     print(f"energy: start {history[0]:.6g}, last {x_label} {history[-1]:.6g}, fresh points {final_energy:.6g} (stretching {final_stretching:.3g}, bending {final_bending:.3g})")
+
+    if snapshots:  # energy of the network after every snapshot_every epochs, on the same fresh points
+        probe = copy.deepcopy(model)
+        for snap in snapshots:
+            probe.load_state_dict(snap["state_dict"])
+            snap["stretching"], snap["bending"] = energy_terms(knit_energy, probe, pattern, eval_xy)
+            snap["energy"] = snap["stretching"] + snap["bending"]
+            print(f"snapshot epoch {snap['epoch']}: energy {snap['energy']:.4f}", flush=True)
 
     print("computing diagnostics and figure", flush=True)
     fig = plot_result(model, knit_energy, pattern, history, x_label, final_energy)
     maps_fig = plot_energy_maps(model, knit_energy, pattern)
 
     run = f"steps{args.steps}_batch{args.batch}" if args.optimizer == "adam" else f"epochs{args.epochs}_points{args.points}"
-    deriv = ("_xyonly" if args.xy_only else "") + ("_interp" if args.interpolate else "") + ("" if args.derivatives == "autograd" else "_fd") + (f"_cont{args.continuation}" if args.continuation else "")
+    deriv = ("_xyonly" if args.xy_only else "") + ("_interp" if args.interpolate else "") + ("_float32" if args.dtype == "float32" else "") + (f"_snap{args.snapshot_every}" if args.snapshot_every else "") + ("" if args.derivatives == "autograd" else "_fd") + (f"_cont{args.continuation}" if args.continuation else "")
     name = f"knit_{tag}_kappa{args.kappa:g}_{args.optimizer}_{run}_lr{lr:g}{deriv}"
-    fig_path = PROJECT / "Figures" / "Tests" / f"{name}.png"
-    result_path = PROJECT / "Results" / "Tests" / f"{name}.pt"
+    figures_dir = Path(os.environ.get("KNIT_FIGURES", PROJECT / "Figures" / "Tests"))
+    results_dir = Path(os.environ.get("KNIT_RESULTS", PROJECT / "Results" / "Tests"))
+    fig_path = figures_dir / f"{name}.png"
+    result_path = results_dir / f"{name}.pt"
     for path in (fig_path, result_path):
         path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(fig_path, dpi=150)
     maps_path = fig_path.with_name(fig_path.stem + "_energy_maps.png")
     maps_fig.savefig(maps_path, dpi=150)
     material = {k: getattr(knit_energy, k) for k in ("h", "nu", "young", "dx", "dy", "kappa", "interpolate")}
-    config = {"pattern": pattern, "pattern_dim": model.pattern_dim, "material": material, "x_label": x_label, "final_energy": final_energy, "args": vars(args)}
-    torch.save({"state_dict": model.state_dict(), "history": history, "config": config, "kappas": kappas, "steps": steps}, result_path)
-    summary = {"args": vars(args), **summarize(model, knit_energy, pattern, history, final_energy), "energy_stretching_fresh": final_stretching, "energy_bending_fresh": final_bending, "energy_history": history, "kappa_per_epoch": kappas, "continuation_steps": None if steps is None else [{k: v for k, v in st.items() if k != "state_dict"} for st in steps]}
+    config = {"pattern": pattern.cpu(), "pattern_dim": model.pattern_dim, "material": material, "x_label": x_label, "final_energy": final_energy, "args": vars(args)}
+    for record in (steps or []) + (snapshots or []):
+        record["state_dict"] = cpu_state(record["state_dict"])
+    torch.save({"state_dict": cpu_state(model.state_dict()), "history": history, "config": config, "kappas": kappas, "steps": steps, "snapshots": snapshots}, result_path)
+    summary = {"args": vars(args), **summarize(model, knit_energy, pattern, history, final_energy), "energy_stretching_fresh": final_stretching, "energy_bending_fresh": final_bending, "energy_history": history, "kappa_per_epoch": kappas, "snapshots": None if snapshots is None else [{k: v for k, v in sn.items() if k != "state_dict"} for sn in snapshots], "continuation_steps": None if steps is None else [{k: v for k, v in st.items() if k != "state_dict"} for st in steps]}
     summary_path = result_path.with_suffix(".json")
     summary_path.write_text(json.dumps(summary, indent=2))
     print(json.dumps({k: v for k, v in summary.items() if k != "energy_history"}, indent=2))
     for path in (fig_path, result_path, summary_path):
-        print("saved", path.relative_to(PROJECT))
+        print("saved", path.relative_to(PROJECT) if path.is_relative_to(PROJECT) else path)
+    if args.device.startswith("cuda"):
+        print(f"peak GPU memory {torch.cuda.max_memory_allocated() / 2**30:.2f} GB")
     if args.show:
         plt.show()
 
@@ -145,6 +177,9 @@ if __name__ == "__main__":
     parser.add_argument("--continuation", type=int, default=0, help="lbfgs: ramp kappa in this many steps (epochs are split evenly)")
     parser.add_argument("--settle-epochs", type=int, default=20, help="continuation: epochs of the last step")
     parser.add_argument("--interpolate", action="store_true", help="blend the preferred curvature bilinearly between cell centers (default: per-cell values)")
+    parser.add_argument("--snapshot-every", type=int, default=0, help="lbfgs: save the network (and its energy) every this many epochs")
+    parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu", help="cpu or cuda (default: cuda if available)")
+    parser.add_argument("--dtype", choices=["float64", "float32"], default="float64")
     parser.add_argument("--xy-only", action="store_true", help="network takes only (x, y), not the pattern")
     parser.add_argument("--epochs", type=int, default=100, help="lbfgs")
     parser.add_argument("--points", type=int, default=2**11, help="lbfgs: fixed collocation points")

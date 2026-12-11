@@ -18,8 +18,8 @@ def plot_result(model, knit_energy: KnitEnergy, pattern, history, x_label="epoch
     grid_xy = torch.stack([gx.flatten(), gy.flatten()], dim=1)
     with torch.no_grad():
         s = knit_energy.stitch_values(pattern, grid_xy)
-        R = model.surface(pattern)(grid_xy).reshape(ny, nx, 3).numpy()
-    colors = plt.cm.coolwarm((s.reshape(ny, nx).numpy() + 1) / 2)
+        R = model.surface(pattern)(grid_xy).reshape(ny, nx, 3).cpu().numpy()
+    colors = plt.cm.coolwarm((s.reshape(ny, nx).cpu().numpy() + 1) / 2)
 
     fig = plt.figure(figsize=(15, 4.5))
     ax = fig.add_subplot(1, 3, 1)
@@ -66,7 +66,7 @@ def plot_energy_maps(model, knit_energy: KnitEnergy, pattern, per_cell=6, chunk=
     axes[0].imshow(pattern, origin="lower", extent=(0, Lx, 0, Ly), cmap="coolwarm", vmin=-1, vmax=1)
     axes[0].set_title("stitch pattern s")
     for ax, density, name in zip(axes[1:], terms, ("stretching", "bending")):
-        image = ax.imshow(density.reshape(ny, nx).numpy(), origin="lower", extent=(0, Lx, 0, Ly), cmap="viridis")
+        image = ax.imshow(density.reshape(ny, nx).cpu().numpy(), origin="lower", extent=(0, Lx, 0, Ly), cmap="viridis")
         fig.colorbar(image, ax=ax, fraction=0.046)
         ax.set_title(f"{name} energy density (total {density.sum().item() * cell_area:.3g})")
     fig.tight_layout()
