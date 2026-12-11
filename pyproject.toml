@@ -16,6 +16,12 @@ laptop = ["torch==2.15.0"]
 cluster = ["torch==2.14.1"]
 view = ["pyvista==0.49.3", "vtk==9.7.2"]
 
+[tool.setuptools]
+packages = ["neuralstitches"]
+
+[tool.setuptools.package-dir]
+neuralstitches = "Code"
+
 [tool.uv]
 package = true
 conflicts = [[{ extra = "laptop" }, { extra = "cluster" }]]
