@@ -1,13 +1,13 @@
 import torch
 
-from energy import KnitEnergy, compute_thin_shell_energy_density, interpolate_pattern
+from energy import KnitEnergy, compute_thin_shell_energy_density, interpolate_pattern, lookup_pattern
 from network import DisplacementMLP
 
 
 def test_flat_matching_reference_has_zero_energy():
     xy = torch.rand(8, 2)
     u = compute_thin_shell_energy_density(
-        DisplacementMLP(), xy, torch.zeros(1), a0=torch.eye(2), b0=torch.zeros(2, 2), h=0.1, nu=0.3
+        DisplacementMLP().surface(torch.zeros(1)), xy, a0=torch.eye(2), b0=torch.zeros(2, 2), h=0.1, nu=0.3
     )
     assert u.shape == (8,)
     assert torch.all(u == 0)
@@ -19,7 +19,7 @@ def test_flat_with_curved_reference():
     k, h, nu, young = 0.7, 0.2, 0.3, 2.0
     b0 = -k * torch.eye(2)
     u = compute_thin_shell_energy_density(
-        DisplacementMLP(), torch.rand(8, 2), torch.zeros(1), torch.eye(2), b0, h, nu, young
+        DisplacementMLP().surface(torch.zeros(1)), torch.rand(8, 2), torch.eye(2), b0, h, nu, young
     )
     norm_sq = young / (1 + nu) * (nu / (1 - nu) * (2 * k) ** 2 + 2 * k**2)
     expected = 0.5 * h**3 / 12 * norm_sq
@@ -29,7 +29,7 @@ def test_flat_with_curved_reference():
 def test_energy_is_differentiable_wrt_parameters():
     model = DisplacementMLP(zero_last_layer=False)
     u = compute_thin_shell_energy_density(
-        model, torch.rand(8, 2), torch.zeros(1), torch.eye(2), torch.zeros(2, 2), h=0.1, nu=0.3
+        model.surface(torch.zeros(1)), torch.rand(8, 2), torch.eye(2), torch.zeros(2, 2), h=0.1, nu=0.3
     )
     u.mean().backward()
     # the last bias is a rigid translation of the whole surface: no effect on the energy
@@ -37,12 +37,12 @@ def test_energy_is_differentiable_wrt_parameters():
         assert (p.grad is None) == (name == "out.bias")
 
 
-def test_interpolate_pattern_bilinear_ramp():
-    # value = column center x_c = i + 0.5 -> exactly linear in x between centers
-    pattern = torch.arange(4).float().add(0.5).expand(3, 4).contiguous()
-    xy = torch.tensor([[0.5, 1.0], [1.25, 2.0], [2.9, 0.1], [0.1, 1.0], [3.9, 1.0]])
-    s = interpolate_pattern(pattern, xy)
-    torch.testing.assert_close(s, torch.tensor([0.5, 1.25, 2.9, 0.5, 3.5]))  # border clamped
+def test_lookup_pattern_returns_the_cell_value():
+    pattern = torch.tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])  # (Ny = 2, Nx = 3)
+    xy = torch.tensor([[0.1, 0.1], [0.9, 0.9], [1.0, 0.1], [2.5, 0.1], [0.5, 1.5], [2.9, 1.9], [-1.0, 5.0], [9.0, 0.5]])
+    s = lookup_pattern(pattern, xy)
+    # cell edges are sharp; points outside the domain take the nearest cell
+    torch.testing.assert_close(s, torch.tensor([1.0, 1.0, 2.0, 3.0, 4.0, 6.0, 4.0, 3.0]))
 
 
 def test_knit_energy_constant_pattern():
@@ -50,47 +50,48 @@ def test_knit_energy_constant_pattern():
     energy = KnitEnergy(h, nu, young)
     pattern = torch.ones(3, 4)
     xy = torch.rand(8, 2) * torch.tensor([4.0, 3.0])
-    u = energy.compute_energy_density(DisplacementMLP(), xy, pattern)
+    u = energy.compute_energy_density(DisplacementMLP(pattern_dim=12), xy, pattern)
     # s = 1: a0^{-1}(b - b0) = diag(1, -1) -> tr = 0, tr(M^2) = 2
     norm_sq = young / (1 + nu) * 2
     torch.testing.assert_close(u, torch.full((8,), 0.5 * h**3 / 12 * norm_sq), rtol=1e-5, atol=0)
 
 
-def test_pattern_value_is_constant_for_the_geometry():
-    # surface z = s with s the model's pattern input: derivatives are taken w.r.t.
-    # xy at fixed s, so the geometry is flat and the energy equals that of a flat network
-    class ZFromPattern:
-        def __call__(self, xy, pattern):
-            zeros = torch.zeros_like(pattern[:, 0])
-            return torch.stack([zeros, zeros, pattern[:, 0]], dim=1)
+def test_pattern_is_a_constant_network_input():
+    # a network whose output depends only on the (fixed, whole) pattern, not on xy: the
+    # surface is flat in xy, so the energy equals that of the zero-displacement network
+    class DependsOnPatternOnly(DisplacementMLP):
+        def forward(self, xy, pattern):
+            z = pattern.sum().expand(xy.shape[0])
+            zeros = torch.zeros_like(z)
+            return torch.stack([zeros, zeros, z], dim=1)
 
     pattern = torch.linspace(-1, 1, 12).reshape(3, 4)
     xy = torch.rand(8, 2) * torch.tensor([4.0, 3.0])
     energy = KnitEnergy()
-    u = energy.compute_energy_density(ZFromPattern(), xy, pattern)
-    u_flat = energy.compute_energy_density(DisplacementMLP(), xy, pattern)
+    u = energy.compute_energy_density(DependsOnPatternOnly(pattern_dim=12), xy, pattern)
+    u_flat = energy.compute_energy_density(DisplacementMLP(pattern_dim=12), xy, pattern)
     assert u_flat.abs().min() > 0
     torch.testing.assert_close(u, u_flat)
 
 
 def test_pattern_receives_gradient():
     pattern = torch.rand(3, 4, requires_grad=True)
-    model = DisplacementMLP(zero_last_layer=False)
+    model = DisplacementMLP(pattern_dim=12, zero_last_layer=False)
     KnitEnergy().compute_energy_density(model, torch.rand(8, 2) * 3, pattern).mean().backward()
     assert pattern.grad is not None and pattern.grad.abs().sum() > 0
 
 
-def test_interpolate_pattern_cell_size():
-    pattern = torch.arange(4).float().add(0.5).expand(3, 4).contiguous()
-    # cells are 2 wide: the value at x is the 1-wide result at x / 2
+def test_lookup_pattern_cell_size():
+    pattern = torch.arange(12.0).reshape(3, 4)
+    # cells are 2 wide and 3 tall: the value at (x, y) is the unit-cell value at (x / 2, y / 3)
     xy = torch.tensor([[1.0, 1.0], [2.5, 4.0], [7.0, 0.5]])
     torch.testing.assert_close(
-        interpolate_pattern(pattern, xy, (2.0, 3.0)), interpolate_pattern(pattern, xy / torch.tensor([2.0, 3.0]))
+        lookup_pattern(pattern, xy, (2.0, 3.0)), lookup_pattern(pattern, xy / torch.tensor([2.0, 3.0]))
     )
 
 
 def test_total_energy_scales_with_stitch_size_and_kappa():
-    model, pattern = DisplacementMLP(), torch.ones(3, 4)
+    model, pattern = DisplacementMLP(pattern_dim=12), torch.ones(3, 4)
     xy = torch.rand(8, 2) * 3
     a = KnitEnergy(dx=1.0, dy=1.0).compute_total_energy(model, xy, pattern)
     b = KnitEnergy(dx=1.4, dy=1.2).compute_total_energy(model, xy, pattern)
@@ -104,8 +105,32 @@ def test_total_energy_scales_with_stitch_size_and_kappa():
 
 def test_stretching_and_bending_terms_add_up_to_the_density():
     # flat network on a curved reference: no stretching, only bending
-    energy, model, pattern = KnitEnergy(), DisplacementMLP(), torch.ones(3, 4)
+    energy, model, pattern = KnitEnergy(), DisplacementMLP(pattern_dim=12), torch.ones(3, 4)
     xy = torch.rand(8, 2) * 3
     stretching, bending = energy.compute_energy_terms(model, xy, pattern)
     assert torch.all(stretching == 0) and torch.all(bending > 0)
     torch.testing.assert_close(stretching + bending, energy.compute_energy_density(model, xy, pattern))
+
+
+def test_interpolate_pattern_is_bilinear_between_cell_centers():
+    # value = column center x_c = i + 0.5, linear in x between centers; clamped at the borders
+    pattern = torch.arange(4).float().add(0.5).expand(3, 4).contiguous()
+    xy = torch.tensor([[0.5, 1.0], [1.25, 2.0], [2.9, 0.1], [0.1, 1.0], [3.9, 1.0]])
+    torch.testing.assert_close(interpolate_pattern(pattern, xy), torch.tensor([0.5, 1.25, 2.9, 0.5, 3.5]))
+
+
+def test_interpolate_pattern_cell_size():
+    pattern = torch.arange(12.0).reshape(3, 4)
+    xy = torch.tensor([[1.0, 1.0], [2.5, 4.0], [7.0, 0.5]])
+    torch.testing.assert_close(
+        interpolate_pattern(pattern, xy, (2.0, 3.0)), interpolate_pattern(pattern, xy / torch.tensor([2.0, 3.0]))
+    )
+
+
+def test_interpolate_flag_only_changes_the_blend_near_cell_edges():
+    pattern = torch.tensor([[-1.0, -1.0, 1.0, 1.0]])  # knit, knit, purl, purl
+    xy = torch.tensor([[0.4, 0.5], [2.0, 0.5], [3.6, 0.5]])  # inside a block, on the knit/purl edge, inside a block
+    sharp = KnitEnergy(dx=1.0, dy=1.0).stitch_values(pattern, xy)
+    blended = KnitEnergy(dx=1.0, dy=1.0, interpolate=True).stitch_values(pattern, xy)
+    torch.testing.assert_close(sharp, torch.tensor([-1.0, 1.0, 1.0]))
+    torch.testing.assert_close(blended, torch.tensor([-1.0, 0.0, 1.0]))

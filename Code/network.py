@@ -9,9 +9,9 @@ class DisplacementMLP(nn.Module):
     feedforward network with 3 hidden layers of 50 neurons and GELU activations.
     Unlike the paper, there are no rotation outputs (thetas).
 
-    The pattern (values in [-1, 1]) is an extra input of size `pattern_dim`
-    (1 for a per-point stitch value, Nx*Ny for the whole flattened pattern).
-    It is just concatenated to (x, y); the geometry only differentiates w.r.t. (x, y).
+    The stitch pattern (values in [-1, 1]) is the whole flattened Ny x Nx array, a fixed
+    input of size `pattern_dim` = Nx * Ny that is the same at every point. It is
+    concatenated to (x, y), so derivatives w.r.t. (x, y) are the full derivatives.
 
     `domain_size` = (Lx, Ly): xy is divided by it inside the network so the MLP sees
     inputs of order 1. Derivatives w.r.t. the original xy are unaffected (chain rule).
@@ -27,6 +27,7 @@ class DisplacementMLP(nn.Module):
         domain_size: tuple[float, float] = (1.0, 1.0),
     ):
         super().__init__()
+        self.pattern_dim = pattern_dim
         self.register_buffer("domain_size", torch.tensor(domain_size), persistent=False)
         layers = []
         d = 2 + pattern_dim
@@ -42,7 +43,22 @@ class DisplacementMLP(nn.Module):
             nn.init.zeros_(self.out.bias)
 
     def forward(self, xy: torch.Tensor, pattern: torch.Tensor) -> torch.Tensor:
-        """xy: (N, 2), pattern: (N, pattern_dim) or (pattern_dim,) -> displacements (N, 3)."""
-        if pattern.dim() == 1:
-            pattern = pattern.expand(xy.shape[0], -1)
-        return self.out(self.hidden(torch.cat([xy / self.domain_size, pattern], dim=1)))
+        """xy: (N, 2), pattern: (pattern_dim,) fixed pattern (or (N, pattern_dim)) -> displacements (N, 3)."""
+        inputs = xy / self.domain_size
+        if self.pattern_dim > 0:  # pattern_dim = 0: an (x, y)-only network, the pattern argument is ignored
+            if pattern.dim() == 1:
+                pattern = pattern.expand(xy.shape[0], -1)
+            inputs = torch.cat([inputs, pattern], dim=1)
+        return self.out(self.hidden(inputs))
+
+    def surface(self, pattern: torch.Tensor):
+        """The surface R(x, y) = (x, y, 0) + u(x, y) as a function of xy only, where
+        u = (ux, uy, uz) is the displacement this network predicts. The fixed pattern (any
+        shape, used flattened) is bound here, so R depends on xy alone."""
+        pattern = pattern.flatten()
+
+        def R(xy: torch.Tensor) -> torch.Tensor:
+            flat = torch.cat([xy, torch.zeros_like(xy[:, :1])], dim=1)
+            return flat + self(xy, pattern)
+
+        return R

@@ -2,8 +2,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 
-from energy import KnitEnergy, interpolate_pattern
-from geometry import surface
+from energy import KnitEnergy
 
 
 def plot_result(model, knit_energy: KnitEnergy, pattern, history, x_label="epoch", final_energy=None, per_cell=6):
@@ -18,8 +17,8 @@ def plot_result(model, knit_energy: KnitEnergy, pattern, history, x_label="epoch
     gx, gy = torch.meshgrid(torch.linspace(0, Lx, nx), torch.linspace(0, Ly, ny), indexing="xy")
     grid_xy = torch.stack([gx.flatten(), gy.flatten()], dim=1)
     with torch.no_grad():
-        s = interpolate_pattern(pattern, grid_xy, (knit_energy.dx, knit_energy.dy))
-        R = surface(model, grid_xy, s[:, None]).reshape(ny, nx, 3).numpy()
+        s = knit_energy.stitch_values(pattern, grid_xy)
+        R = model.surface(pattern)(grid_xy).reshape(ny, nx, 3).numpy()
     colors = plt.cm.coolwarm((s.reshape(ny, nx).numpy() + 1) / 2)
 
     fig = plt.figure(figsize=(15, 4.5))

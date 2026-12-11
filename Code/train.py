@@ -21,26 +21,8 @@ def _log(name: str, i: int, n: int, energy: float, start: float) -> None:
     print(f"{name} {i}/{n}  energy {energy:.6g}  elapsed {elapsed:.0f}s  eta {eta:.0f}s", flush=True)
 
 
-def train_lbfgs(
-    pattern: torch.Tensor,
-    knit_energy: KnitEnergy,
-    n_epochs: int = 100,
-    n_points: int = 2**11,
-    lr: float = 1.0,
-    seed: int = 0,
-    zero_last_layer: bool = True,
-    log_every: int = 1,
-):
-    """Minimize the total energy with L-BFGS (Strong-Wolfe line search).
-
-    One epoch is one optimizer.step, i.e. up to max_iter = 20 L-BFGS iterations.
-    Returns the trained model and the energy at the start of each epoch.
-    """
-    domain = knit_energy.domain_size(pattern)
-    torch.manual_seed(seed)
-    model = DisplacementMLP(domain_size=domain, zero_last_layer=zero_last_layer)
-    xy = sample_points(n_points, hi=domain, seed=seed)
-
+def _lbfgs_epochs(model, knit_energy, xy, pattern, n_epochs, lr, log_name, epoch_offset=0, total_epochs=None, start=None, log_every=1):
+    """Run n_epochs of L-BFGS (Strong-Wolfe) from the current weights, with a fresh optimizer."""
     # As in Bastek & Kochmann (2023): PyTorch L-BFGS with Strong-Wolfe line search.
     optimizer = torch.optim.LBFGS(
         model.parameters(),
@@ -57,13 +39,91 @@ def train_lbfgs(
         loss.backward()
         return loss
 
+    total_epochs = total_epochs or n_epochs
+    start = start or time.perf_counter()
     history = []
-    start = time.perf_counter()
     for epoch in range(n_epochs):
         history.append(optimizer.step(closure).item())
-        if (epoch + 1) % log_every == 0 or epoch + 1 == n_epochs:
-            _log("epoch", epoch + 1, n_epochs, history[-1], start)
+        done = epoch_offset + epoch + 1
+        if done % log_every == 0 or done == total_epochs:
+            _log(log_name, done, total_epochs, history[-1], start)
+    return history
+
+
+def train_lbfgs(
+    pattern: torch.Tensor,
+    knit_energy: KnitEnergy,
+    n_epochs: int = 100,
+    n_points: int = 2**11,
+    lr: float = 1.0,
+    seed: int = 0,
+    zero_last_layer: bool = True,
+    log_every: int = 1,
+    model: DisplacementMLP | None = None,
+):
+    """Minimize the total energy with L-BFGS (Strong-Wolfe line search).
+
+    One epoch is one optimizer.step, i.e. up to max_iter = 20 L-BFGS iterations.
+    A ready-made model can be given (default: a new network taking the whole pattern).
+    Returns the trained model and the energy at the start of each epoch.
+    """
+    domain = knit_energy.domain_size(pattern)
+    torch.manual_seed(seed)
+    model = model or DisplacementMLP(pattern_dim=pattern.numel(), domain_size=domain, zero_last_layer=zero_last_layer)
+    xy = sample_points(n_points, hi=domain, seed=seed)
+    history = _lbfgs_epochs(model, knit_energy, xy, pattern, n_epochs, lr, "epoch", log_every=log_every)
     return model, history
+
+
+def train_lbfgs_continuation(
+    pattern: torch.Tensor,
+    knit_energy: KnitEnergy,
+    n_epochs: int = 100,
+    n_steps: int = 10,
+    n_points: int = 2**11,
+    lr: float = 1.0,
+    seed: int = 0,
+    zero_last_layer: bool = True,
+    settle_epochs: int | None = None,
+):
+    """L-BFGS with continuation in kappa: kappa grows in n_steps equal steps up to the value of
+    knit_energy.kappa, and each step continues from the previous step's weights.
+
+    n_epochs is split evenly over the steps, except that the last step runs settle_epochs
+    (default: the same as the others) to settle at the final kappa. Returns the trained model, the energy
+    history (each epoch at its own kappa), the kappa of each epoch, and per-step records
+    {kappa, energy, stretching, bending, state_dict} on the training points.
+    """
+    final_kappa = knit_energy.kappa
+    epochs_per_step = n_epochs // n_steps
+    step_epochs = [epochs_per_step] * (n_steps - 1) + [settle_epochs or epochs_per_step]
+    domain = knit_energy.domain_size(pattern)
+    torch.manual_seed(seed)
+    model = DisplacementMLP(pattern_dim=pattern.numel(), domain_size=domain, zero_last_layer=zero_last_layer)
+    xy = sample_points(n_points, hi=domain, seed=seed)
+    Lx, Ly = domain
+
+    history, kappas, steps = [], [], []
+    start = time.perf_counter()
+    for k in range(1, n_steps + 1):
+        knit_energy.kappa = final_kappa * k / n_steps
+        history += _lbfgs_epochs(
+            model, knit_energy, xy, pattern, step_epochs[k - 1], lr, f"epoch (kappa {knit_energy.kappa:.2f})",
+            epoch_offset=len(history), total_epochs=sum(step_epochs), start=start,
+        )
+        kappas += [knit_energy.kappa] * step_epochs[k - 1]
+        terms = [torch.cat(t) for t in zip(*[
+            [x.detach() for x in knit_energy.compute_energy_terms(model, c, pattern)] for c in xy.split(1024)
+        ])]
+        stretching, bending = [(Lx * Ly * t.mean()).item() for t in terms]
+        steps.append({
+            "kappa": knit_energy.kappa, "energy": stretching + bending,
+            "stretching": stretching, "bending": bending,
+            "state_dict": {k_: v.clone() for k_, v in model.state_dict().items()},
+        })
+        print(f"step {k}/{n_steps} kappa {knit_energy.kappa:.2f}: stretching {stretching:.4g} bending {bending:.4g}", flush=True)
+    knit_energy.kappa = final_kappa
+    return model, history, kappas, steps
 
 
 def train_adam(
@@ -75,14 +135,16 @@ def train_adam(
     seed: int = 0,
     zero_last_layer: bool = True,
     log_every: int = 100,
+    model: DisplacementMLP | None = None,
 ):
     """Minimize the total energy with Adam, using a fresh batch of Sobol points each step.
 
+    A ready-made model can be given (default: a new network taking the whole pattern).
     Returns the trained model and the (batch) energy at each step.
     """
     domain = knit_energy.domain_size(pattern)
     torch.manual_seed(seed)
-    model = DisplacementMLP(domain_size=domain, zero_last_layer=zero_last_layer)
+    model = model or DisplacementMLP(pattern_dim=pattern.numel(), domain_size=domain, zero_last_layer=zero_last_layer)
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
 
     # successive draws continue the same scrambled Sobol sequence: no point is repeated

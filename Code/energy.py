@@ -14,9 +14,8 @@ def elastic_norm_sq(M: torch.Tensor, nu: float, young: float = 1.0) -> torch.Ten
 
 
 def compute_thin_shell_energy_terms(
-    model,
+    R,
     xy: torch.Tensor,
-    pattern: torch.Tensor,
     a0: torch.Tensor,
     b0: torch.Tensor,
     h: float,
@@ -33,7 +32,7 @@ def compute_thin_shell_energy_terms(
     evaluated at each point.
 
     Args:
-        model, pattern: see compute_fundamental_forms.
+        R: the surface, a function mapping (N, 2) points to (N, 3) positions.
         xy: (N, 2) points.
         a0, b0: reference forms, (N, 2, 2) or (2, 2) (broadcast to all points).
         h: thickness.  nu: Poisson ratio.  young: Young's modulus.
@@ -42,7 +41,7 @@ def compute_thin_shell_energy_terms(
     Returns:
         (stretching, bending): two (N,) tensors.
     """
-    a, b = forms(model, xy, pattern)
+    a, b = forms(R, xy)
     a0 = a0.expand_as(a)
     b0 = b0.expand_as(b)
 
@@ -62,23 +61,41 @@ def compute_thin_shell_energy_density(*args, **kwargs) -> torch.Tensor:
     return stretching + bending
 
 
+def lookup_pattern(
+    pattern: torch.Tensor, xy: torch.Tensor, cell_size: tuple[float, float] = (1.0, 1.0)
+) -> torch.Tensor:
+    """The stitch value of the cell containing each point: piecewise constant, no blending.
+
+    pattern: (Ny, Nx) values, one per cell (rows = y, columns = x). Cell (j, i) covers
+        [i*dx, (i+1)*dx] x [j*dy, (j+1)*dy], with (dx, dy) = cell_size. Points outside the
+        domain take the value of the nearest cell.
+    xy: (N, 2) points. Treated as constants: no gradient flows to xy, only to the pattern.
+
+    Returns: (N,) values.
+    """
+    Ny, Nx = pattern.shape
+    dx, dy = cell_size
+    xy = xy.detach()
+    i = (xy[:, 0] / dx).floor().long().clamp(0, Nx - 1)
+    j = (xy[:, 1] / dy).floor().long().clamp(0, Ny - 1)
+    return pattern[j, i]
+
+
 def interpolate_pattern(
     pattern: torch.Tensor, xy: torch.Tensor, cell_size: tuple[float, float] = (1.0, 1.0)
 ) -> torch.Tensor:
     """Bilinearly interpolate the stitch pattern at the points xy.
 
-    pattern: (Ny, Nx) values, one per cell (rows = y, columns = x). Cell (j, i)
-        covers [i*dx, (i+1)*dx] x [j*dy, (j+1)*dy], with (dx, dy) = cell_size, and its
-        value sits at the cell center. Outside the cell centers the values are clamped
-        to the border.
-    xy: (N, 2) points in [0, Nx*dx] x [0, Ny*dy]. Treated as constants: no gradient
-        flows to xy, only to the pattern.
+    pattern: (Ny, Nx) values, one per cell (rows = y, columns = x). Cell (j, i) covers
+        [i*dx, (i+1)*dx] x [j*dy, (j+1)*dy], with (dx, dy) = cell_size, and its value sits at
+        the cell center. Outside the cell centers the values are clamped to the border.
+    xy: (N, 2) points. Treated as constants: no gradient flows to xy, only to the pattern.
 
-    Returns: (N,) interpolated values.
+    Returns: (N,) values.
     """
     Ny, Nx = pattern.shape
-    xy = xy.detach()
     dx, dy = cell_size
+    xy = xy.detach()
     xy_normalized = torch.stack([2 * xy[:, 0] / (Nx * dx) - 1, 2 * xy[:, 1] / (Ny * dy) - 1], dim=-1)
     # grid_sample expects 4D inputs: image (batch, channels, H, W) and sampling
     # locations (batch, H_out, W_out, 2) in [-1, 1]. We use one image, one channel,
@@ -97,8 +114,9 @@ class KnitEnergy:
     """Thin-shell energy of a knit/purl sheet: stores the material properties.
 
     The reference metric is a0 = I and the preferred principal curvatures are
-    (kappa_x, kappa_y) = kappa * (s, -s), i.e. b0 = -kappa * diag(s, -s), where
-    s(x, y) in [-1, 1] is the interpolated stitch pattern (s = -1: knit, s = 1: purl).
+    (kappa_x, kappa_y) = kappa * (s, -s), i.e. b0 = -kappa * diag(s, -s), where s(x, y) in
+    [-1, 1] is the stitch pattern (s = -1: knit, s = 1: purl): the value of the cell containing
+    the point, or with interpolate=True blended bilinearly between cell centers.
     A stitch is dx by dy in size.
     """
 
@@ -111,6 +129,7 @@ class KnitEnergy:
         dy: float = 1.2,
         kappa: float = 1.0,
         derivatives: str = "autograd",
+        interpolate: bool = False,
     ):
         self.h = h
         self.nu = nu
@@ -118,6 +137,7 @@ class KnitEnergy:
         self.dx = dx
         self.dy = dy
         self.kappa = kappa
+        self.interpolate = interpolate
         self.forms = FUNDAMENTAL_FORMS[derivatives]  # "autograd" or "finite_difference"
 
     def domain_size(self, pattern: torch.Tensor) -> tuple[float, float]:
@@ -125,20 +145,24 @@ class KnitEnergy:
         Ny, Nx = pattern.shape
         return Nx * self.dx, Ny * self.dy
 
+    def stitch_values(self, pattern: torch.Tensor, xy: torch.Tensor) -> torch.Tensor:
+        """The stitch value s at each point, shape (N,): per cell, or interpolated."""
+        sample = interpolate_pattern if self.interpolate else lookup_pattern
+        return sample(pattern, xy, (self.dx, self.dy))
+
     def compute_energy_terms(
         self, model, xy: torch.Tensor, pattern: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Stretching and bending energy density at the points xy, two (N,) tensors.
 
-        pattern: (Ny, Nx) stitch grid. The model receives the interpolated
-        pattern value at each point as its pattern input, shape (N, 1).
+        pattern: (Ny, Nx) stitch grid. The model receives the whole flattened pattern
+        (the same at every point); b0 uses the stitch value of the cell containing each point.
         """
-        s = interpolate_pattern(pattern, xy, (self.dx, self.dy))
+        s = self.stitch_values(pattern, xy)
         a0 = torch.eye(2, dtype=xy.dtype, device=xy.device)
         b0 = -self.kappa * torch.diag_embed(torch.stack([s, -s], dim=1))
-        return compute_thin_shell_energy_terms(
-            model, xy, s[:, None], a0, b0, self.h, self.nu, self.young, self.forms
-        )
+        R = model.surface(pattern)
+        return compute_thin_shell_energy_terms(R, xy, a0, b0, self.h, self.nu, self.young, self.forms)
 
     def compute_energy_density(
         self, model, xy: torch.Tensor, pattern: torch.Tensor
