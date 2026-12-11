@@ -23,7 +23,7 @@ def plot_result(model, knit_energy: KnitEnergy, pattern, history, x_label="epoch
 
     fig = plt.figure(figsize=(15, 4.5))
     ax = fig.add_subplot(1, 3, 1)
-    ax.imshow(pattern, origin="lower", extent=(0, Lx, 0, Ly), cmap="coolwarm", vmin=-1, vmax=1)
+    ax.imshow(pattern.cpu().numpy(), origin="lower", extent=(0, Lx, 0, Ly), cmap="coolwarm", vmin=-1, vmax=1)
     ax.set_title("stitch pattern s")
 
     ax = fig.add_subplot(1, 3, 2)
@@ -63,7 +63,7 @@ def plot_energy_maps(model, knit_energy: KnitEnergy, pattern, per_cell=6, chunk=
     cell_area = Lx * Ly / (nx * ny)
 
     fig, axes = plt.subplots(1, 3, figsize=(15, 4.2))
-    axes[0].imshow(pattern, origin="lower", extent=(0, Lx, 0, Ly), cmap="coolwarm", vmin=-1, vmax=1)
+    axes[0].imshow(pattern.cpu().numpy(), origin="lower", extent=(0, Lx, 0, Ly), cmap="coolwarm", vmin=-1, vmax=1)
     axes[0].set_title("stitch pattern s")
     for ax, density, name in zip(axes[1:], terms, ("stretching", "bending")):
         image = ax.imshow(density.reshape(ny, nx).cpu().numpy(), origin="lower", extent=(0, Lx, 0, Ly), cmap="viridis")
