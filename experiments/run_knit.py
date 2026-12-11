@@ -4,14 +4,12 @@ import json
 import os
 from pathlib import Path
 
-import matplotlib.pyplot as plt
 import torch
 
 from neuralstitches.energy import KnitEnergy
 from neuralstitches.geometry import compute_fundamental_forms
 from neuralstitches.network import DisplacementMLP
 from neuralstitches.patterns import load_knit_pattern
-from neuralstitches.plotting import plot_energy_maps, plot_result
 from neuralstitches.train import sample_points, train_adam, train_lbfgs, train_lbfgs_continuation
 
 
@@ -126,22 +124,14 @@ def main(args):
             snap["energy"] = snap["stretching"] + snap["bending"]
             print(f"snapshot epoch {snap['epoch']}: energy {snap['energy']:.4f}", flush=True)
 
-    print("computing diagnostics and figure", flush=True)
-    fig = plot_result(model, knit_energy, pattern, history, x_label, final_energy)
-    maps_fig = plot_energy_maps(model, knit_energy, pattern)
+    print("computing diagnostics", flush=True)
 
     run = f"steps{args.steps}_batch{args.batch}" if args.optimizer == "adam" else f"epochs{args.epochs}_points{args.points}"
     deriv = ("_xyonly" if args.xy_only else "") + ("_interp" if args.interpolate else "") + ("_float32" if args.dtype == "float32" else "") + (f"_snap{args.snapshot_every}" if args.snapshot_every else "") + ("" if args.derivatives == "autograd" else "_fd") + (f"_cont{args.continuation}" if args.continuation else "")
     name = f"knit_{tag}_kappa{args.kappa:g}_{args.optimizer}_{run}_lr{lr:g}{deriv}"
-    figures_dir = Path(os.environ.get("KNIT_FIGURES", "../Figures/Tests"))
     results_dir = Path(os.environ.get("KNIT_RESULTS", "../Results/Tests"))
-    fig_path = figures_dir / f"{name}.png"
     result_path = results_dir / f"{name}.pt"
-    for path in (fig_path, result_path):
-        path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(fig_path, dpi=150)
-    maps_path = fig_path.with_name(fig_path.stem + "_energy_maps.png")
-    maps_fig.savefig(maps_path, dpi=150)
+    result_path.parent.mkdir(parents=True, exist_ok=True)
     material = {k: getattr(knit_energy, k) for k in ("h", "nu", "young", "dx", "dy", "kappa", "interpolate")}
     config = {"pattern": pattern.cpu(), "pattern_dim": model.pattern_dim, "material": material, "x_label": x_label, "final_energy": final_energy, "args": vars(args)}
     for record in (steps or []) + (snapshots or []):
@@ -151,19 +141,16 @@ def main(args):
     summary_path = result_path.with_suffix(".json")
     summary_path.write_text(json.dumps(summary, indent=2))
     print(json.dumps({k: v for k, v in summary.items() if k != "energy_history"}, indent=2))
-    for path in (fig_path, result_path, summary_path):
+    for path in (result_path, summary_path):
         print("saved", path)
     if args.device.startswith("cuda"):
         print(f"peak GPU memory {torch.cuda.max_memory_allocated() / 2**30:.2f} GB")
-    if args.show:
-        plt.show()
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--pattern-file", default=None, help="K/P pattern file (one patch, tiling header ignored)")
     parser.add_argument("--size", type=int, default=16, help="brick pattern: stitches per side (if no --pattern-file)")
-    parser.add_argument("--show", action="store_true", help="open the interactive figure at the end")
     parser.add_argument("--derivatives", choices=["autograd", "finite_difference"], default="autograd")
     parser.add_argument("--kappa", type=float, default=1.0, help="scale of the preferred curvature")
     parser.add_argument("--optimizer", choices=["lbfgs", "adam"], default="lbfgs")

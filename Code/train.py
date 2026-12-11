@@ -43,6 +43,8 @@ def _lbfgs_epochs(model, knit_energy, xy, pattern, n_epochs, lr, log_name, epoch
     total_epochs = total_epochs or n_epochs
     start = start or time.perf_counter()
     history = []
+    if snapshot_every and epoch_offset == 0:  # the initial network, epoch 0
+        snapshots.append({"epoch": 0, "state_dict": {k: v.clone() for k, v in model.state_dict().items()}})
     for epoch in range(n_epochs):
         history.append(optimizer.step(closure).item())
         done = epoch_offset + epoch + 1
@@ -70,8 +72,8 @@ def train_lbfgs(
 
     One epoch is one optimizer.step, i.e. up to max_iter = 20 L-BFGS iterations.
     A ready-made model can be given (default: a new network taking the whole pattern).
-    With snapshot_every > 0, a copy of the weights after every that many epochs is appended
-    to the list `snapshots` as {"epoch", "state_dict"}.
+    With snapshot_every > 0, a copy of the weights at the start (epoch 0) and after every that
+    many epochs is appended to the list `snapshots` as {"epoch", "state_dict"}.
     Returns the trained model and the energy at the start of each epoch.
     """
     domain = knit_energy.domain_size(pattern)

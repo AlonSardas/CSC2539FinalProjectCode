@@ -23,8 +23,8 @@ uv run python experiments/run_knit.py --pattern-file patterns/knit_3e_squiggles.
 The pattern files are in `patterns/` (one patch each; the tiling header is ignored). They come from
 [Niu et al.'s code](https://github.com/jeffersontide/knitogami2024), see `patterns/README.md`. Useful options:
 `--device cpu|cuda`, `--dtype float64|float32`, `--snapshot-every N`, `--interpolate`, `--optimizer adam`.
-Results (`.pt` weights and `.json` numbers) and figures are written next to this folder, to `../Results/Tests`
-and `../Figures/Tests`; set `KNIT_RESULTS` and `KNIT_FIGURES` to write elsewhere.
+A run only trains and saves data: the `.pt` weights and the `.json` numbers are written to `../Results/Tests`
+(set `KNIT_RESULTS` to write elsewhere). The viewers below turn them into plots.
 
 ## Viewing results
 
