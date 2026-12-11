@@ -113,10 +113,10 @@ def interpolate_pattern(
 class KnitEnergy:
     """Thin-shell energy of a knit/purl sheet: stores the material properties.
 
-    The reference metric is a0 = I and the preferred principal curvatures are
-    (kappa_x, kappa_y) = kappa * (s, -s), i.e. b0 = -kappa * diag(s, -s), where s(x, y) in
-    [-1, 1] is the stitch pattern (s = -1: knit, s = 1: purl): the value of the cell containing
-    the point, or with interpolate=True blended bilinearly between cell centers.
+    The reference metric is a0 = I and the preferred second fundamental form is
+    b0 = -kappa * diag(s, -s), where s(x, y) in [-1, 1] is the stitch pattern (s = 1: knit,
+    s = -1: purl): the value of the cell containing the point, or with interpolate=True blended
+    bilinearly between cell centers.
     A stitch is dx by dy in size.
     """
 

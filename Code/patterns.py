@@ -2,7 +2,8 @@ import torch
 
 
 def load_knit_pattern(path) -> torch.Tensor:
-    """Read a knit/purl pattern file into a (Ny, Nx) tensor: K -> -1 (knit), P -> +1 (purl).
+    """Read a knit/purl pattern file into a (Ny, Nx) tensor: K -> +1 (knit), P -> -1 (purl),
+    the stitchData convention of the code of Niu et al.
 
     The pattern files in patterns/ come from https://github.com/jeffersontide/knitogami2024.
 
@@ -19,7 +20,7 @@ def load_knit_pattern(path) -> torch.Tensor:
             bad = [t for t in tokens if t not in ("K", "P")]
             if bad:
                 raise ValueError(f"{path}: invalid stitch {bad[0]!r}, expected K or P")
-            rows.append([-1.0 if t == "K" else 1.0 for t in tokens])
+            rows.append([1.0 if t == "K" else -1.0 for t in tokens])
     if not rows:
         raise ValueError(f"{path}: no pattern rows")
     if len({len(r) for r in rows}) != 1:

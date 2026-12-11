@@ -148,11 +148,18 @@ def train_adam(
     zero_last_layer: bool = True,
     log_every: int = 100,
     model: DisplacementMLP | None = None,
+    ramp: int = 0,
+    settle_steps: int | None = None,
+    snapshots: list | None = None,
 ):
     """Minimize the total energy with Adam, using a fresh batch of Sobol points each step.
 
     A ready-made model can be given (default: a new network taking the whole pattern).
-    Returns the trained model and the (batch) energy at each step.
+    With ramp = R > 0, kappa grows in R equal stages up to the value of knit_energy.kappa, the
+    weights and the Adam state carrying on: n_steps are split evenly over the stages, and the last
+    stage runs settle_steps (default: as long as the others). A copy of the weights is appended to
+    `snapshots` at the start and at the end of every stage, as {"epoch", "kappa", "state_dict"}.
+    Returns the trained model and the (batch) energy at each step, at that step's kappa.
     """
     domain = knit_energy.domain_size(pattern)
     torch.manual_seed(seed)
@@ -163,15 +170,33 @@ def train_adam(
     engine = torch.quasirandom.SobolEngine(dimension=2, scramble=True, seed=seed)
     size = torch.tensor(domain, dtype=torch.get_default_dtype())
 
+    final_kappa = knit_energy.kappa
+    stages = max(ramp, 1)
+    stage_steps = n_steps // stages if ramp else n_steps
+    total_steps = stage_steps * (stages - 1) + (settle_steps or stage_steps) if ramp else n_steps
+
+    def stage_kappa(stage: int) -> float:
+        return final_kappa * (stage + 1) / stages
+
+    def snapshot(epoch: int, stage: int) -> None:
+        snapshots.append({"epoch": epoch, "kappa": stage_kappa(stage), "state_dict": {k: v.clone() for k, v in model.state_dict().items()}})
+
     history = []
     start = time.perf_counter()
-    for step in range(n_steps):
+    if ramp and snapshots is not None:
+        snapshot(0, 0)
+    for step in range(total_steps):
+        stage = min(step // stage_steps, stages - 1)
+        knit_energy.kappa = stage_kappa(stage) if ramp else final_kappa
         xy = engine.draw(batch_size, dtype=torch.get_default_dtype()).to(size.device) * size
         optimizer.zero_grad()
         loss = knit_energy.compute_total_energy(model, xy, pattern)
         loss.backward()
         optimizer.step()
         history.append(loss.item())
-        if (step + 1) % log_every == 0 or step + 1 == n_steps:
-            _log("step", step + 1, n_steps, history[-1], start)
+        if (step + 1) % log_every == 0 or step + 1 == total_steps:
+            _log("step" + (f" (kappa {knit_energy.kappa:.2f})" if ramp else ""), step + 1, total_steps, history[-1], start)
+        if ramp and snapshots is not None and (step + 1 == total_steps or (step + 1) % stage_steps == 0 and stage < stages - 1):
+            snapshot(step + 1, stage)
+    knit_energy.kappa = final_kappa
     return model, history

@@ -9,7 +9,7 @@ def test_load_knit_pattern(tmp_path):
     path.write_text("# 4 2\nK K P\nP P K\n")  # header (tiling) is ignored
     pattern = load_knit_pattern(path)
     assert pattern.shape == (2, 3)  # (rows = Ny, columns = Nx)
-    torch.testing.assert_close(pattern, torch.tensor([[-1.0, -1.0, 1.0], [1.0, 1.0, -1.0]]))
+    torch.testing.assert_close(pattern, torch.tensor([[1.0, 1.0, -1.0], [-1.0, -1.0, 1.0]]))
 
 
 @pytest.mark.parametrize(

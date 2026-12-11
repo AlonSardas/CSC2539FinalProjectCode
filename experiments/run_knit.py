@@ -88,8 +88,10 @@ def main(args):
     model0 = DisplacementMLP(pattern_dim=0 if args.xy_only else pattern.numel(), domain_size=(Lx, Ly), zero_last_layer=False)
     if args.optimizer == "adam":
         lr = args.lr or 1e-3
+        snapshots = [] if args.continuation else None
         model, history = train_adam(
-            pattern, knit_energy, n_steps=args.steps, batch_size=args.batch, lr=lr, zero_last_layer=False, model=model0
+            pattern, knit_energy, n_steps=args.steps, batch_size=args.batch, lr=lr, zero_last_layer=False, model=model0,
+            ramp=args.continuation, settle_steps=args.settle_epochs, snapshots=snapshots,
         )
         x_label = "step"
     elif args.continuation:
@@ -118,11 +120,14 @@ def main(args):
 
     if snapshots:  # energy of the network after every snapshot_every epochs, on the same fresh points
         probe = copy.deepcopy(model)
+        final_kappa = knit_energy.kappa
         for snap in snapshots:
             probe.load_state_dict(snap["state_dict"])
+            knit_energy.kappa = snap.get("kappa", final_kappa)  # ramp snapshots: energy at their own kappa
             snap["stretching"], snap["bending"] = energy_terms(knit_energy, probe, pattern, eval_xy)
             snap["energy"] = snap["stretching"] + snap["bending"]
-            print(f"snapshot epoch {snap['epoch']}: energy {snap['energy']:.4f}", flush=True)
+            print(f"snapshot epoch {snap['epoch']}: energy {snap['energy']:.4f}" + (f" (kappa {snap['kappa']:.2f})" if "kappa" in snap else ""), flush=True)
+        knit_energy.kappa = final_kappa
 
     print("computing diagnostics", flush=True)
 
@@ -155,8 +160,8 @@ if __name__ == "__main__":
     parser.add_argument("--kappa", type=float, default=1.0, help="scale of the preferred curvature")
     parser.add_argument("--optimizer", choices=["lbfgs", "adam"], default="lbfgs")
     parser.add_argument("--lr", type=float, default=None, help="default: 1 (lbfgs), 1e-3 (adam)")
-    parser.add_argument("--continuation", type=int, default=0, help="lbfgs: ramp kappa in this many steps (epochs are split evenly)")
-    parser.add_argument("--settle-epochs", type=int, default=20, help="continuation: epochs of the last step")
+    parser.add_argument("--continuation", type=int, default=0, help="ramp kappa in this many stages (the epochs or steps are split evenly)")
+    parser.add_argument("--settle-epochs", type=int, default=None, help="continuation: epochs (lbfgs) or steps (adam) of the last stage, default as the others")
     parser.add_argument("--interpolate", action="store_true", help="blend the preferred curvature bilinearly between cell centers (default: per-cell values)")
     parser.add_argument("--snapshot-every", type=int, default=0, help="lbfgs: save the network (and its energy) every this many epochs")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu", help="cpu or cuda (default: cuda if available)")

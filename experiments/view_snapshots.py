@@ -75,7 +75,8 @@ def show(value):
     k = int(round(value))
     mesh.points = poses[k]
     snap = snapshots[k]
-    plotter.add_text(f"epoch {snap['epoch']}   energy {snap['energy']:.3f}   (snapshot {k + 1}/{len(snapshots)})", name="label", font_size=12)
+    kappa = f"   kappa {snap['kappa']:.2f}" if "kappa" in snap else ""
+    plotter.add_text(f"epoch {snap['epoch']}{kappa}   energy {snap['energy']:.3f}   (snapshot {k + 1}/{len(snapshots)})", name="label", font_size=12)
     plotter.render()
 
 
