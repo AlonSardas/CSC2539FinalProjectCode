@@ -1,24 +1,18 @@
 import argparse
+import copy
 import json
 import os
-import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-PROJECT = ROOT.parent
-sys.path.insert(0, str(ROOT / "Code"))
+import matplotlib.pyplot as plt
+import torch
 
-import copy  # noqa: E402
-
-import matplotlib.pyplot as plt  # noqa: E402
-import torch  # noqa: E402
-
-from energy import KnitEnergy  # noqa: E402
-from geometry import compute_fundamental_forms  # noqa: E402
-from network import DisplacementMLP  # noqa: E402
-from patterns import load_knit_pattern  # noqa: E402
-from plotting import plot_energy_maps, plot_result  # noqa: E402
-from train import sample_points, train_adam, train_lbfgs, train_lbfgs_continuation  # noqa: E402
+from neuralstitches.energy import KnitEnergy
+from neuralstitches.geometry import compute_fundamental_forms
+from neuralstitches.network import DisplacementMLP
+from neuralstitches.patterns import load_knit_pattern
+from neuralstitches.plotting import plot_energy_maps, plot_result
+from neuralstitches.train import sample_points, train_adam, train_lbfgs, train_lbfgs_continuation
 
 
 def cpu_state(state_dict):
@@ -139,8 +133,8 @@ def main(args):
     run = f"steps{args.steps}_batch{args.batch}" if args.optimizer == "adam" else f"epochs{args.epochs}_points{args.points}"
     deriv = ("_xyonly" if args.xy_only else "") + ("_interp" if args.interpolate else "") + ("_float32" if args.dtype == "float32" else "") + (f"_snap{args.snapshot_every}" if args.snapshot_every else "") + ("" if args.derivatives == "autograd" else "_fd") + (f"_cont{args.continuation}" if args.continuation else "")
     name = f"knit_{tag}_kappa{args.kappa:g}_{args.optimizer}_{run}_lr{lr:g}{deriv}"
-    figures_dir = Path(os.environ.get("KNIT_FIGURES", PROJECT / "Figures" / "Tests"))
-    results_dir = Path(os.environ.get("KNIT_RESULTS", PROJECT / "Results" / "Tests"))
+    figures_dir = Path(os.environ.get("KNIT_FIGURES", "../Figures/Tests"))
+    results_dir = Path(os.environ.get("KNIT_RESULTS", "../Results/Tests"))
     fig_path = figures_dir / f"{name}.png"
     result_path = results_dir / f"{name}.pt"
     for path in (fig_path, result_path):
@@ -158,7 +152,7 @@ def main(args):
     summary_path.write_text(json.dumps(summary, indent=2))
     print(json.dumps({k: v for k, v in summary.items() if k != "energy_history"}, indent=2))
     for path in (fig_path, result_path, summary_path):
-        print("saved", path.relative_to(PROJECT) if path.is_relative_to(PROJECT) else path)
+        print("saved", path)
     if args.device.startswith("cuda"):
         print(f"peak GPU memory {torch.cuda.max_memory_allocated() / 2**30:.2f} GB")
     if args.show:

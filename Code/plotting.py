@@ -2,7 +2,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 
-from energy import KnitEnergy
+from .energy import KnitEnergy
 
 
 def plot_result(model, knit_energy: KnitEnergy, pattern, history, x_label="epoch", final_energy=None, per_cell=6):

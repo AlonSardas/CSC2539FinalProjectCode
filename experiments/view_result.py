@@ -1,16 +1,12 @@
 """Show a saved result in an interactive window: python experiments/view_result.py <result.pt>"""
 import argparse
-import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Code"))
+import matplotlib.pyplot as plt
+import torch
 
-import matplotlib.pyplot as plt  # noqa: E402
-import torch  # noqa: E402
-
-from energy import KnitEnergy  # noqa: E402
-from network import DisplacementMLP  # noqa: E402
-from plotting import plot_energy_maps, plot_result  # noqa: E402
+from neuralstitches.energy import KnitEnergy
+from neuralstitches.network import DisplacementMLP
+from neuralstitches.plotting import plot_energy_maps, plot_result
 
 torch.set_default_dtype(torch.float64)
 

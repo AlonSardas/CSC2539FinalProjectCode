@@ -2,8 +2,8 @@ import time
 
 import torch
 
-from energy import KnitEnergy
-from network import DisplacementMLP
+from .energy import KnitEnergy
+from .network import DisplacementMLP
 
 
 def sample_points(n: int, lo=(0.0, 0.0), hi=(1.0, 1.0), seed: int = 0) -> torch.Tensor:

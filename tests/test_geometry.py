@@ -1,8 +1,8 @@
 import pytest
 import torch
 
-from geometry import FUNDAMENTAL_FORMS
-from network import DisplacementMLP
+from neuralstitches.geometry import FUNDAMENTAL_FORMS
+from neuralstitches.network import DisplacementMLP
 
 
 def spherical_cap(rad: float):

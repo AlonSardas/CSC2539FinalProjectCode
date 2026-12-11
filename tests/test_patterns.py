@@ -1,7 +1,7 @@
 import pytest
 import torch
 
-from patterns import load_knit_pattern
+from neuralstitches.patterns import load_knit_pattern
 
 
 def test_load_knit_pattern(tmp_path):

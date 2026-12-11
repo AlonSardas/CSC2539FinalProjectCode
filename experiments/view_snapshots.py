@@ -6,16 +6,13 @@ change neither the shape nor the energy), so the snapshots can be compared direc
 """
 import argparse
 import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Code"))
+import numpy as np
+import pyvista as pv
+import torch
 
-import numpy as np  # noqa: E402
-import pyvista as pv  # noqa: E402
-import torch  # noqa: E402
-
-from energy import KnitEnergy  # noqa: E402
-from network import DisplacementMLP  # noqa: E402
+from neuralstitches.energy import KnitEnergy
+from neuralstitches.network import DisplacementMLP
 
 torch.set_default_dtype(torch.float64)
 

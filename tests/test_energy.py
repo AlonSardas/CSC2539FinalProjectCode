@@ -1,7 +1,7 @@
 import torch
 
-from energy import KnitEnergy, compute_thin_shell_energy_density, interpolate_pattern, lookup_pattern
-from network import DisplacementMLP
+from neuralstitches.energy import KnitEnergy, compute_thin_shell_energy_density, interpolate_pattern, lookup_pattern
+from neuralstitches.network import DisplacementMLP
 
 
 def test_flat_matching_reference_has_zero_energy():

@@ -1,0 +1,65 @@
+Metadata-Version: 2.4
+Name: knit-purl-neural-fields
+Version: 1.0.0
+Summary: Inverse design of knit and purl stitches using neural fields (CSC2539 final project)
+Requires-Python: ==3.14.*
+Description-Content-Type: text/markdown
+Requires-Dist: matplotlib==3.11.2
+Provides-Extra: cpu
+Requires-Dist: torch==2.15.0; extra == "cpu"
+Provides-Extra: cu126
+Requires-Dist: torch==2.14.1; extra == "cu126"
+Provides-Extra: view
+Requires-Dist: pyvista==0.49.3; extra == "view"
+Requires-Dist: vtk==9.7.2; extra == "view"
+
+# Inverse Design of Knit and Purl Stitches Using Neural Fields
+
+This is the code for the CSC2539 Physics Informed Neural Networks final project.
+
+## Installation
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then from this folder run one of
+
+```bash
+uv sync --extra cpu      # CPU PyTorch (laptop)
+uv sync --extra cu126    # GPU PyTorch, CUDA 12.6 build (GPU machine)
+```
+
+Add `--extra view` for the 3D viewers (pyvista). uv installs Python 3.14 if it is missing.
+
+## Running
+
+```bash
+uv run python experiments/run_knit.py --pattern-file patterns/knit_3e_squiggles.txt \
+    --kappa 1 --optimizer lbfgs --epochs 100 --points 4096 --xy-only
+```
+
+The pattern files are in `patterns/` (one patch each; the tiling header is ignored). They come from
+[Niu et al.'s code](https://github.com/jeffersontide/knitogami2024), see `patterns/README.md`. Useful options:
+`--device cpu|cuda`, `--dtype float64|float32`, `--snapshot-every N`, `--interpolate`, `--optimizer adam`.
+Results (`.pt` weights and `.json` numbers) and figures are written next to this folder, to `../Results/Tests`
+and `../Figures/Tests`; set `KNIT_RESULTS` and `KNIT_FIGURES` to write elsewhere.
+
+## Viewing results
+
+```bash
+uv run python experiments/view_result.py ../Results/Tests/<name>.pt          # surface and energy maps
+uv run python experiments/view_snapshots.py ../Results/Tests/<name>.pt       # snapshots with energies
+uv run python experiments/plot_history.py ../Results/Tests/<name>.json       # energy vs epoch
+```
+
+## On a GPU machine
+
+```bash
+git clone <repo> && cd <repo>
+uv sync --extra cu126
+uv run python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+uv run python experiments/run_knit.py --pattern-file patterns/knit_3e_squiggles.txt \
+    --kappa 1 --optimizer lbfgs --epochs 100 --points 4096 --xy-only --device cuda --dtype float32
+```
+
+Use `--dtype float32` on consumer-class GPUs (float64 is about 32 times slower there). The
+finite-difference derivatives (`--derivatives finite_difference`) need float64. Saved results always hold CPU
+tensors, so copy the `.pt` and `.json` files to a machine with a display and view them there.
+Run the tests with `uv run pytest`.

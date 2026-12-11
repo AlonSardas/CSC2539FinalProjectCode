@@ -1,6 +1,6 @@
 import torch
 
-from network import DisplacementMLP
+from neuralstitches.network import DisplacementMLP
 
 
 def test_domain_size_only_rescales_the_input():
