@@ -23,8 +23,7 @@ def test_a_run_creates_its_timestamped_folder_with_snapshots_and_a_viewer_input(
     assert "snapshot step 2" in (run_dir / "log.txt").read_text()
     assert len(json.loads((run_dir / "history.json").read_text())) == 2
 
-    sys.path.insert(0, str(ROOT / "experiments"))
-    from view_run import assemble
+    from neuralstitches.view import assemble
 
     name = json.loads((run_dir / "config.json").read_text())["patterns"][0]
     saved = torch.load(assemble(run_dir, name))

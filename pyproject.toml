@@ -16,6 +16,9 @@ laptop = ["torch==2.15.0"]
 cluster = ["torch==2.14.1"]
 view = ["pyvista==0.49.3", "vtk==9.7.2"]
 
+[project.scripts]
+neuralstitches-view = "neuralstitches.view:main"
+
 [tool.setuptools]
 packages = ["neuralstitches"]
 
