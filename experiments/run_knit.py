@@ -10,7 +10,7 @@ from neuralstitches.energy import KnitShellMaterial
 from neuralstitches.geometry import compute_fundamental_forms
 from neuralstitches.network import DisplacementMLP
 from neuralstitches.patterns import load_knit_pattern
-from neuralstitches.train import sample_points, train_adam, train_lbfgs, train_lbfgs_continuation
+from neuralstitches.train import sample_points, train_single_pattern, train_lbfgs, train_lbfgs_continuation
 
 
 def cpu_state(state_dict):
@@ -92,7 +92,7 @@ def main(args):
     if args.optimizer == "adam":
         lr = args.lr or 1e-3
         snapshots = [] if args.continuation or args.snapshot_every else None
-        model, history = train_adam(
+        model, history = train_single_pattern(
             pattern, knit_energy, n_steps=args.steps, batch_size=args.batch, lr=lr, zero_last_layer=False, model=model0,
             ramp=args.continuation, settle_steps=args.settle_epochs, snapshots=snapshots, snapshot_every=args.snapshot_every, seed=args.seed,
             shift_weight=args.shift_weight, tilt_weight=args.tilt_weight, spin_weight=args.spin_weight,

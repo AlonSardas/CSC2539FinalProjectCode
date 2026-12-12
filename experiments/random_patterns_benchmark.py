@@ -25,13 +25,13 @@ from neuralstitches.energy import KnitShellMaterial
 from neuralstitches.network import DisplacementMLP
 from neuralstitches.pattern_fields import sample_field_patterns
 from neuralstitches.random_patterns import evaluate_energies
-from neuralstitches.train import sample_points, train_adam
+from neuralstitches.train import sample_points, train_single_pattern
 from predefined_train import Tee
 from run_knit import cpu_state
 
 
 def main(args):
-    name = args.name or f"fields_{args.size}x{args.size}_n{args.n}_seed{args.seed}_kappa{args.kappa:g}"
+    name = args.name or f"fields_{args.size}x{args.size}_n{args.n}_seed{args.seed}_kappa{args.kappa:g}_steps{args.steps}_pts{args.batch}"
     bench_dir = Path(args.results_dir) / name
     if bench_dir.exists():
         sys.exit(f"{bench_dir} exists already: the benchmark is made once; pick another --name or remove it")
@@ -55,7 +55,7 @@ def main(args):
     references, histories = [], []
     for k, pattern in enumerate(patterns):
         model = DisplacementMLP(pattern_dim=0, domain_size=(Lx, Ly), zero_last_layer=False)
-        _, history = train_adam(pattern, material, n_steps=args.steps, batch_size=512, lr=0.01, seed=k, zero_last_layer=False, model=model, log_every=500)
+        _, history = train_single_pattern(pattern, material, n_steps=args.steps, batch_size=args.batch, lr=args.lr, seed=k, zero_last_layer=False, model=model, log_every=500)
         histories.append(history)
         references.append(evaluate_energies(material, model, pattern[None], eval_xy)[0])
         torch.save(cpu_state(model.state_dict()), bench_dir / "models" / f"xy_only_{k}.pt")
@@ -73,8 +73,10 @@ if __name__ == "__main__":
     parser.add_argument("--seed", type=int, default=10000, help="seed of the evaluation patterns (keep it away from the training seed)")
     parser.add_argument("--size", type=int, default=10, help="stitches per side")
     parser.add_argument("--kappa", type=float, default=1.0)
-    parser.add_argument("--steps", type=int, default=1500, help="Adam steps of each xy-only reference network")
-    parser.add_argument("--eval-points", type=int, default=2**13, help="points the energies are measured at, shared by all")
+    parser.add_argument("--steps", type=int, default=3000, help="Adam steps of each xy-only reference network")
+    parser.add_argument("--batch", type=int, default=2**14, help="fresh points per step of each reference network")
+    parser.add_argument("--lr", type=float, default=0.01)
+    parser.add_argument("--eval-points", type=int, default=2**14, help="points the energies are measured at, shared by all")
     parser.add_argument("--eval-points-seed", type=int, default=1, help="seed of those points")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--dtype", choices=["float64", "float32"], default="float32")

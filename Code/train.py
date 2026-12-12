@@ -162,7 +162,7 @@ def rigid_mode_penalty(
     return penalty
 
 
-def train_adam(
+def train_single_pattern(
     pattern: torch.Tensor,
     knit_energy: KnitShellMaterial,
     n_steps: int = 3000,
