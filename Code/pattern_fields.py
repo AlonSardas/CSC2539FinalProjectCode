@@ -21,42 +21,30 @@ def _blur(noise: torch.Tensor, sigma_x: float, sigma_y: float) -> torch.Tensor:
     return x[0, 0]
 
 
+def _uniform(low_high: tuple[float, float], generator: torch.Generator | None) -> float:
+    low, high = low_high
+    return low + (high - low) * torch.rand((), generator=generator).item()
+
+
 def sample_field_pattern(
     Ny: int = 10,
     Nx: int = 10,
     sigma_range: tuple[float, float] = (1.0, 3.0),
-    threshold_std: float = 0.5,
-    min_fraction: float = 0.15,
-    soft_fraction: float = 0.0,
-    tau_range: tuple[float, float] = (0.05, 1.0),
+    mean_range: tuple[float, float] = (-0.3, 0.3),
+    std_range: tuple[float, float] = (0.8, 1.0),
     generator: torch.Generator | None = None,
 ) -> torch.Tensor:
-    """A random (Ny, Nx) knit/purl pattern in [-1, 1]: a smoothed random field, thresholded.
+    """A random (Ny, Nx) stitch pattern with values in (-1, 1): tanh of a smooth random field.
 
-    The blur widths sigma_x, sigma_y (in cells) are drawn log-uniformly from sigma_range, independently,
-    so unequal widths give stripes. The threshold is drawn from N(0, threshold_std) in units of the
-    field's standard deviation, so the knit fraction varies. Patterns with less than min_fraction of
-    either stitch (by sign) are redrawn.
-
-    By default the pattern is exactly +1 / -1. With probability soft_fraction the threshold is soft
-    instead, tanh((field - threshold) / tau) with tau drawn log-uniformly from tau_range, which gives
-    values in between (a stitch with a fraction of the preferred curvature).
+    White noise is blurred with Gaussian widths sigma_x, sigma_y (in cells), each uniform in
+    sigma_range, then rescaled to mean 0 and std 1, and then to a random mean and std, drawn
+    uniformly from mean_range and std_range. tanh of that field is the pattern.
     """
-    lo, hi = sigma_range
-    while True:
-        sigma_x, sigma_y = (lo * (hi / lo) ** torch.rand(2, generator=generator)).tolist()
-        field = _blur(torch.randn(Ny, Nx, generator=generator), sigma_x, sigma_y)
-        field = (field - field.mean()) / (field.std() + 1e-8)
-        threshold = threshold_std * torch.randn((), generator=generator)
-        if torch.rand((), generator=generator) < soft_fraction:
-            tau_lo, tau_hi = tau_range
-            tau = tau_lo * (tau_hi / tau_lo) ** torch.rand((), generator=generator)
-            pattern = torch.tanh((field - threshold) / tau)
-        else:
-            pattern = torch.where(field > threshold, 1.0, -1.0)
-        knit_fraction = (pattern > 0).float().mean()
-        if min_fraction <= knit_fraction <= 1 - min_fraction:
-            return pattern
+    sigma_x, sigma_y = _uniform(sigma_range, generator), _uniform(sigma_range, generator)
+    field = _blur(torch.randn(Ny, Nx, generator=generator), sigma_x, sigma_y)
+    field = (field - field.mean()) / (field.std() + 1e-8)
+    field = _uniform(mean_range, generator) + _uniform(std_range, generator) * field
+    return torch.tanh(field)
 
 
 def sample_field_patterns(n: int, Ny: int = 10, Nx: int = 10, seed: int = 0, **kwargs) -> torch.Tensor:
