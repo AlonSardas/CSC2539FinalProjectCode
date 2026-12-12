@@ -157,3 +157,17 @@ def test_batched_energies_match_the_one_pattern_at_a_time_loop():
         assert (g is None) == (lg is None)
         if g is not None:
             assert torch.allclose(g, lg, rtol=1e-8, atol=1e-12)
+
+
+def test_measure_energy_terms_matches_the_training_energy_and_does_not_depend_on_the_chunking():
+    torch.manual_seed(0)
+    pattern = torch.rand(4, 5, dtype=torch.float64) * 2 - 1
+    material = KnitShellMaterial(kappa=1.0)
+    size = material.domain_size(Nx=5, Ny=4)
+    model = DisplacementMLP(pattern_dim=20, domain_size=size, zero_last_layer=False).double()
+    xy = torch.rand(50, 2, dtype=torch.float64) * torch.tensor(size, dtype=torch.float64)
+
+    stretching, bending = material.measure_energy_terms(model, xy, pattern, chunk=7)
+    assert abs(stretching + bending - material.compute_total_energy(model, xy, pattern).item()) < 1e-10
+    other = material.measure_energy_terms(model, xy, pattern, chunk=13)
+    assert abs(other[0] - stretching) < 1e-10 and abs(other[1] - bending) < 1e-10

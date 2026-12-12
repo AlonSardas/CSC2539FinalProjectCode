@@ -184,6 +184,19 @@ class KnitShellMaterial:
         # so it is just Lx * Ly * mean(density)
         return Lx * Ly * density.mean()
 
+    def measure_energy_terms(self, model, xy: torch.Tensor, pattern: torch.Tensor, chunk: int = 1024) -> tuple[float, float]:
+        """The total stretching and bending energy of the model on one pattern, as plain numbers (no gradient).
+
+        Like compute_total_energy, from the points xy, but only for reporting: the points are processed
+        `chunk` at a time, so many points do not need much memory at once. Returns (stretching, bending).
+        """
+        Lx, Ly = self.domain_size(Nx=pattern.shape[1], Ny=pattern.shape[0])
+        terms = [torch.cat(t) for t in zip(*[
+            [x.detach() for x in self.compute_energy_terms(model, c, pattern)] for c in xy.split(chunk)
+        ])]
+        stretching, bending = ((Lx * Ly * t.mean()).item() for t in terms)
+        return stretching, bending
+
     def compute_total_energies(self, model, xy: torch.Tensor, patterns: torch.Tensor) -> torch.Tensor:
         """The total energy of each of several patterns at the same points xy, in one pass.
 

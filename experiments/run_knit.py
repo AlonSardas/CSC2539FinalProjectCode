@@ -18,15 +18,6 @@ def cpu_state(state_dict):
     return {k: v.detach().cpu() for k, v in state_dict.items()}
 
 
-def energy_terms(knit_energy, model, pattern, points, chunk=1024):
-    """Total stretching and bending energy of the model, from the given uniform points (in chunks)."""
-    Lx, Ly = knit_energy.domain_size(Nx=pattern.shape[1], Ny=pattern.shape[0])
-    terms = [torch.cat(t) for t in zip(*[
-        [x.detach() for x in knit_energy.compute_energy_terms(model, c, pattern)] for c in points.split(chunk)
-    ])]
-    return [(Lx * Ly * t.mean()).item() for t in terms]
-
-
 def summarize(model, knit_energy, pattern, history, final_energy):
     """Scalar diagnostics of the final configuration, on a 32 x 32 grid of points."""
     Lx, Ly = knit_energy.domain_size(Nx=pattern.shape[1], Ny=pattern.shape[0])
@@ -104,7 +95,7 @@ def main(args):
     # final energy on a fresh, larger set of points (in chunks to limit memory)
     xy = sample_points(2**15, hi=(Lx, Ly), seed=1)
     eval_xy = sample_points(2**15, hi=(Lx, Ly), seed=1)
-    final_stretching, final_bending = energy_terms(knit_energy, model, pattern, eval_xy)
+    final_stretching, final_bending = knit_energy.measure_energy_terms(model, eval_xy, pattern)
     final_energy = final_stretching + final_bending
     print(f"energy: start {history[0]:.6g}, last {x_label} {history[-1]:.6g}, fresh points {final_energy:.6g} (stretching {final_stretching:.3g}, bending {final_bending:.3g})")
 
@@ -114,7 +105,7 @@ def main(args):
         for snap in snapshots:
             probe.load_state_dict(snap["state_dict"])
             knit_energy.kappa = snap.get("kappa", final_kappa)  # ramp snapshots: energy at their own kappa
-            snap["stretching"], snap["bending"] = energy_terms(knit_energy, probe, pattern, eval_xy)
+            snap["stretching"], snap["bending"] = knit_energy.measure_energy_terms(probe, eval_xy, pattern)
             snap["energy"] = snap["stretching"] + snap["bending"]
             print(f"snapshot epoch {snap['epoch']}: energy {snap['energy']:.4f}" + (f" (kappa {snap['kappa']:.2f})" if "kappa" in snap else ""), flush=True)
         knit_energy.kappa = final_kappa

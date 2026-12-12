@@ -24,7 +24,7 @@ from neuralstitches.energy import KnitShellMaterial
 from neuralstitches.patterns import load_knit_pattern
 from neuralstitches.predefined_patterns import train_on_predefined_patterns
 from neuralstitches.train import sample_points
-from run_knit import cpu_state, energy_terms, summarize
+from run_knit import cpu_state, summarize
 
 
 class Tee:
@@ -73,7 +73,7 @@ def main(args):
     eval_xy = sample_points(args.eval_points, hi=(Lx, Ly), seed=1)
 
     def on_snapshot(step, model, history):
-        energies = [sum(energy_terms(knit_energy, model, p, eval_xy)) for p in patterns]
+        energies = [sum(knit_energy.measure_energy_terms(model, eval_xy, p)) for p in patterns]
         torch.save({"epoch": step, "kappa": knit_energy.kappa, "state_dict": cpu_state(model.state_dict()), "energies": energies}, run_dir / "snapshots" / f"step_{step:05d}.pt")
         (run_dir / "history.json").write_text(json.dumps(history))
         print(f"snapshot step {step}: mean {sum(energies) / len(energies):.4f}  per pattern {[round(e, 3) for e in energies]}", flush=True)
@@ -84,7 +84,7 @@ def main(args):
     )
 
     print("training done; evaluating on fresh points", flush=True)
-    final = [energy_terms(knit_energy, model, p, eval_xy) for p in patterns]
+    final = [knit_energy.measure_energy_terms(model, eval_xy, p) for p in patterns]
     final_energies = [sum(t) for t in final]
     print("final energies (fresh points):", {n: round(e, 4) for n, e in zip(names, final_energies)}, flush=True)
     (run_dir / "history.json").write_text(json.dumps(history))
