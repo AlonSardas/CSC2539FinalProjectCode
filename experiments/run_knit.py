@@ -18,16 +18,6 @@ def cpu_state(state_dict):
     return {k: v.detach().cpu() for k, v in state_dict.items()}
 
 
-def brick_pattern(nx: int = 16, ny: int = 16, brick_w: int = 4, brick_h: int = 2) -> torch.Tensor:
-    """(ny, nx) pattern of +-1 bricks: rows of brick_w x brick_h blocks, alternating
-    in value and shifted by half a brick on every other row."""
-    j = torch.arange(ny)[:, None]
-    i = torch.arange(nx)[None, :]
-    row = j // brick_h
-    brick = (i + (row % 2) * (brick_w // 2)) // brick_w
-    return 1.0 - 2.0 * ((brick + row) % 2).to(torch.get_default_dtype())
-
-
 def energy_terms(knit_energy, model, pattern, points, chunk=1024):
     """Total stretching and bending energy of the model, from the given uniform points (in chunks)."""
     Lx, Ly = knit_energy.domain_size(Nx=pattern.shape[1], Ny=pattern.shape[0])
@@ -73,12 +63,8 @@ def main(args):
     if args.device == "cpu":
         torch.set_num_threads(4)  # many small ops: more threads is slower
     print(f"device {args.device}, dtype {args.dtype}", flush=True)
-    if args.pattern_file:
-        pattern = load_knit_pattern(args.pattern_file)
-        tag = Path(args.pattern_file).stem
-    else:
-        pattern = brick_pattern(args.size, args.size)
-        tag = f"{args.size}x{args.size}"
+    pattern = load_knit_pattern(args.pattern_file)
+    tag = Path(args.pattern_file).stem
     knit_energy = KnitShellMaterial(kappa=args.kappa, derivatives=args.derivatives, interpolate=args.interpolate)
     Lx, Ly = knit_energy.domain_size(Nx=pattern.shape[1], Ny=pattern.shape[0])
 
@@ -158,8 +144,7 @@ def main(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--pattern-file", default=None, help="K/P pattern file (one patch, tiling header ignored)")
-    parser.add_argument("--size", type=int, default=16, help="brick pattern: stitches per side (if no --pattern-file)")
+    parser.add_argument("--pattern-file", required=True, help="K/P pattern file (one patch, tiling header ignored)")
     parser.add_argument("--derivatives", choices=["autograd", "finite_difference"], default="autograd")
     parser.add_argument("--kappa", type=float, default=1.0, help="scale of the preferred curvature")
     parser.add_argument("--optimizer", choices=["lbfgs", "adam"], default="lbfgs")
