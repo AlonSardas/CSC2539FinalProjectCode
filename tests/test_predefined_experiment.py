@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def test_a_run_creates_its_timestamped_folder_with_snapshots_and_a_viewer_input(tmp_path):
     subprocess.run(
-        [sys.executable, "experiments/run_predefined.py", "--steps", "2", "--batch", "8", "--snapshot-every", "1",
+        [sys.executable, "experiments/predefined_train.py", "--steps", "2", "--batch", "8", "--snapshot-every", "1",
          "--eval-points", "64", "--device", "cpu", "--results-dir", str(tmp_path)],
         cwd=ROOT, check=True, capture_output=True,
     )
@@ -23,7 +23,8 @@ def test_a_run_creates_its_timestamped_folder_with_snapshots_and_a_viewer_input(
     assert "snapshot step 2" in (run_dir / "log.txt").read_text()
     assert len(json.loads((run_dir / "history.json").read_text())) == 2
 
-    from neuralstitches.view import assemble
+    sys.path.insert(0, str(ROOT / "experiments"))
+    from predefined_view import assemble
 
     name = json.loads((run_dir / "config.json").read_text())["patterns"][0]
     saved = torch.load(assemble(run_dir, name))

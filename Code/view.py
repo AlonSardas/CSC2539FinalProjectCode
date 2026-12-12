@@ -1,16 +1,10 @@
-"""Step through the training snapshots of results with a slider (or the left/right keys).
+"""A slider viewer for training snapshots, shared by the experiments' viewers.
 
-  python -m neuralstitches.view <run folder> [pattern names]        (a folder made by run_predefined.py: all its patterns, in a grid)
-  python -m neuralstitches.view <result.pt> [<result2.pt> ...] [--labels A B] [--png out.png [--snapshot K]]
-
-(also available as the command neuralstitches-view). With several results they are shown side by side
-with the same camera; the slider follows the first result and the others show the snapshot at the
-same relative position in their run. Each surface is rigidly aligned to the flat sheet (translation
-and rotation only, which change neither the shape nor the energy). A run folder can be opened while
-it is still running: the snapshots written so far are shown. Needs the `view` extra (pyvista).
+view_snapshots shows one or more results (.pt files in the format of run_knit.py, with snapshots) in a grid
+with the same camera; the slider (or the left/right keys) follows the first result and the others show the
+snapshot at the same relative position in their run. Each surface is rigidly aligned to the flat sheet
+(translation and rotation only, which change neither the shape nor the energy). Needs the `view` extra (pyvista).
 """
-import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -19,29 +13,6 @@ import torch
 
 from .energy import KnitShellMaterial
 from .network import DisplacementMLP
-
-
-def assemble(run_dir: Path, name: str) -> Path:
-    """Write run_dir/view/<name>.pt in the format of run_knit.py, from the snapshots written so far."""
-    config = json.loads((run_dir / "config.json").read_text())
-    k = config["patterns"].index(name)
-    pattern = torch.load(run_dir / "patterns.pt")[name]
-    snaps = [torch.load(f) for f in sorted((run_dir / "snapshots").glob("step_*.pt"))]
-    if not snaps:
-        sys.exit(f"no snapshots yet in {run_dir / 'snapshots'}")
-    history = json.loads((run_dir / "history.json").read_text()) if (run_dir / "history.json").exists() else []
-    own = [{"epoch": s["epoch"], "kappa": s["kappa"], "state_dict": s["state_dict"], "energy": s["energies"][k]} for s in snaps]
-    saved = {
-        "state_dict": snaps[-1]["state_dict"],
-        "history": [h[k] for h in history],
-        "config": {"pattern": pattern, "pattern_dim": pattern.numel(), "material": config["material"], "x_label": "step",
-                   "final_energy": own[-1]["energy"], "args": config["args"]},
-        "kappas": None, "steps": None, "snapshots": own,
-    }
-    path = run_dir / "view" / f"{name}.pt"
-    path.parent.mkdir(exist_ok=True)
-    torch.save(saved, path)
-    return path
 
 
 def view_snapshots(results, labels=None, per_cell=4, png=None, snapshot=-1, columns=3):
@@ -134,25 +105,3 @@ def view_snapshots(results, labels=None, per_cell=4, png=None, snapshot=-1, colu
     plotter.add_key_event("Left", lambda: step(-1))
     show(0)
     plotter.show()
-
-
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("target", nargs="+", help="a run folder (then optionally pattern names, default all of them) or .pt files with snapshots")
-    parser.add_argument("--labels", nargs="+", default=None, help="a title for each result")
-    parser.add_argument("--columns", type=int, default=3, help="panels per row")
-    parser.add_argument("--per-cell", type=int, default=4, help="surface resolution per stitch")
-    parser.add_argument("--png", default=None, help="write a screenshot instead of opening a window")
-    parser.add_argument("--snapshot", type=int, default=-1, help="with --png: which snapshot (default: the last)")
-    args = parser.parse_args(argv)
-    if Path(args.target[0]).is_dir():
-        run_dir = Path(args.target[0])
-        names = args.target[1:] or json.loads((run_dir / "config.json").read_text())["patterns"]
-        results, labels = [str(assemble(run_dir, n)) for n in names], args.labels or names
-    else:
-        results, labels = args.target, args.labels
-    view_snapshots(results, labels, args.per_cell, args.png, args.snapshot, args.columns)
-
-
-if __name__ == "__main__":
-    main()

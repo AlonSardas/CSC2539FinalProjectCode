@@ -30,7 +30,7 @@ A run only trains and saves data: the `.pt` weights and the `.json` numbers are 
 
 ```bash
 uv run python experiments/view_result.py ../Results/Tests/<name>.pt          # surface and energy maps
-uv run python -m neuralstitches.view ../Results/Tests/<name>.pt            # snapshots with energies (any folder)
+uv run python experiments/view_snapshots.py ../Results/Tests/<name>.pt       # snapshots with energies
 uv run python experiments/plot_history.py ../Results/Tests/<name>.json       # energy vs epoch
 ```
 

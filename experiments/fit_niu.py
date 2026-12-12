@@ -2,7 +2,7 @@
 
 python experiments/fit_niu.py      (run from the repository folder, after copying their run to ../Results/NiuReference)
 Results are saved as niufit_squiggles_{fit,relaxed}.pt and a .json in ../Results/Tests, so view_result.py and
-`python -m neuralstitches.view` can show them.
+view_snapshots.py can show them.
 """
 import base64, copy, json, re, time, zlib
 import numpy as np
