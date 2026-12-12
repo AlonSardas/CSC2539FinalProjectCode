@@ -32,3 +32,17 @@ Pattern: `patterns/knit_10x10_squiggles_crop.txt` (flat energy 1.25). Goal: one 
 - xy-only net, Adam 600 steps, seed 3: energy 0.92, z std 0.82 over the sheet.
 - Pattern-input net with the (x, y) columns at the (x, y)-only scale and zero pattern columns: stays flat (1.25). Penalties on mean displacement, mean normal and spin (`--shift-weight`, `--tilt-weight`, `--spin-weight`) remove the offset drift but do not unstick it.
 - Same net with the (x, y) first-layer columns multiplied by a further 10: energy 0.917, z std 1.07, like the xy-only net. By 3 it is not enough (1.26, drifts); by 3 with all weights doubled it also learns (0.973). One seed, not yet in the code.
+
+## Plan: one network for many 10x10 patterns
+
+Goal: the network takes (x, y) and a whole 10x10 pattern and outputs the folded shape for any pattern.
+
+**Joint, not sequential.** Each Adam step trains on a batch of patterns at once, with the loss averaged over the patterns. Training on one pattern until it relaxes and then on another makes the network forget the first, and it would not give one network for all patterns.
+
+1. **One pattern (in progress).** The 10x10 crop learns with (x, y) first-layer weights scaled by a further 10 (`--xy-init-scale 10`): energy 0.904 to 0.923 over 5 seeds against 0.865 to 0.872 for xy-only. Open: why the pattern net ends about 5% higher (shape or slow finish), and whether the factor transfers to other patterns.
+2. **Batched energy.** Points get their own pattern: `lookup_pattern` and the energy take (N, Ny, Nx) or one pattern per point. The forward pass already accepts a pattern per point. Check against the single-pattern energy.
+3. **Few fixed patterns.** The crop, its negative (mirror symmetry s -> -s), and a few Niu patterns cropped or tiled to 10x10. Train on 2, then 5, then 20, with the batch drawing the patterns at random each step.
+4. **Pattern sampler.** Structured random patterns: random blocks, stripes, bricks and checkerboards, random crops of Niu patterns with flips and shifts. Then thresholded Gaussian random fields with a random length scale. No iid random stitches (noisy, frustrated sheets).
+5. **Rigid modes per pattern.** The shift, tilt and spin penalties applied per pattern, since each pattern can drift to its own offset.
+6. **Evaluation.** Held-out patterns. For each, the gap of the network's energy to the per-pattern optimum (what xy-only reaches, about 0.865 on the crop), in percent. Seen patterns test fitting, held-out patterns test generalization.
+7. **Later: inverse design.** Optimize a pattern through the trained network to match a target shape.
