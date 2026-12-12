@@ -5,6 +5,7 @@ with the same camera; the slider (or the left/right keys) follows the first resu
 snapshot at the same relative position in their run. Each surface is rigidly aligned to the flat sheet
 (translation and rotation only, which change neither the shape nor the energy). Needs the `view` extra (pyvista).
 """
+import signal
 import sys
 from pathlib import Path
 
@@ -104,4 +105,5 @@ def view_snapshots(results, labels=None, per_cell=4, png=None, snapshot=-1, colu
     plotter.add_key_event("Right", lambda: step(1))
     plotter.add_key_event("Left", lambda: step(-1))
     show(0)
+    signal.signal(signal.SIGINT, signal.SIG_DFL)  # Ctrl-C ends the process (and the window) at once: the VTK event loop does not run Python's handler
     plotter.show()
