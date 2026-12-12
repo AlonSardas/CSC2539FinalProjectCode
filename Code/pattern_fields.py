@@ -5,7 +5,7 @@ import torch.nn.functional as F
 def _gaussian_kernel(sigma: float, size: int, dtype) -> torch.Tensor:
     """1D Gaussian kernel with radius about 3 sigma, at most size - 1 (reflect padding needs that)."""
     radius = min(max(1, int(3 * sigma)), size - 1)
-    x = torch.arange(-radius, radius + 1, dtype=dtype)
+    x = torch.arange(-radius, radius + 1, dtype=dtype, device="cpu")
     k = torch.exp(-0.5 * (x / sigma) ** 2)
     return k / k.sum()
 
@@ -23,7 +23,7 @@ def _blur(noise: torch.Tensor, sigma_x: float, sigma_y: float) -> torch.Tensor:
 
 def _uniform(low_high: tuple[float, float], generator: torch.Generator | None) -> float:
     low, high = low_high
-    return low + (high - low) * torch.rand((), generator=generator).item()
+    return low + (high - low) * torch.rand((), generator=generator, device="cpu").item()
 
 
 def sample_field_pattern(
@@ -35,13 +35,14 @@ def sample_field_pattern(
     generator: torch.Generator | None = None,
 ) -> torch.Tensor:
     """A random (Ny, Nx) stitch pattern with values in (-1, 1): tanh of a smooth random field.
+    Always made on the CPU (the generator is a CPU one); move it to the device afterwards.
 
     White noise is blurred with Gaussian widths sigma_x, sigma_y (in cells), each uniform in
     sigma_range, then rescaled to mean 0 and std 1, and then to a random mean and std, drawn
     uniformly from mean_range and std_range. tanh of that field is the pattern.
     """
     sigma_x, sigma_y = _uniform(sigma_range, generator), _uniform(sigma_range, generator)
-    field = _blur(torch.randn(Ny, Nx, generator=generator), sigma_x, sigma_y)
+    field = _blur(torch.randn(Ny, Nx, generator=generator, device="cpu"), sigma_x, sigma_y)
     field = (field - field.mean()) / (field.std() + 1e-8)
     field = _uniform(mean_range, generator) + _uniform(std_range, generator) * field
     return torch.tanh(field)

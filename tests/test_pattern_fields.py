@@ -32,3 +32,9 @@ def test_the_mean_and_std_ranges_are_used():
     assert means.mean() > 0.1
     means = sample_field_patterns(300, mean_range=(-0.3, -0.3), std_range=(0.8, 0.8)).mean(dim=(1, 2))
     assert means.mean() < -0.1
+
+
+def test_patterns_are_made_on_the_cpu_whatever_the_default_device():
+    # on a GPU machine the default device is cuda and the generator is a CPU one: everything must stay on the CPU
+    assert sample_field_patterns(2).device.type == "cpu"
+    assert sample_field_pattern(5, 5).device.type == "cpu"
