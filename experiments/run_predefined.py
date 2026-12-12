@@ -9,7 +9,7 @@ Every run creates its own folder  <results-dir>/<yr_mon_day_HH_MM_SS>/  with
   view.sh                    opens the slider viewer on the snapshots so far
 
   python experiments/run_predefined.py --steps 3000 --snapshot-every 300
-  ../Results/Runs/<timestamp>/view.sh [pattern name, up to two]     (any folder, with the venv active)
+  ../Results/Runs/<timestamp>/view.sh [pattern names, default all]     (any folder, with the venv active)
 """
 import argparse
 import json
@@ -62,7 +62,7 @@ def main(args):
     (run_dir / "config.json").write_text(json.dumps({"args": vars(args), "patterns": names, "material": material}, indent=2))
     torch.save({n: p.cpu() for n, p in zip(names, patterns)}, run_dir / "patterns.pt")
     view = run_dir / "view.sh"
-    view.write_text('#!/bin/bash\n# usage, with the venv active, from any folder: <this file> [pattern name, up to two]\nexec python -m neuralstitches.view "$(dirname "$0")" "$@"\n')
+    view.write_text('#!/bin/bash\n# usage, with the venv active, from any folder: <this file> [pattern names, default all]\nexec python -m neuralstitches.view "$(dirname "$0")" "$@"\n')
     view.chmod(0o755)
 
     eval_xy = sample_points(args.eval_points, hi=(Lx, Ly), seed=1)
