@@ -44,5 +44,5 @@ Goal: the network takes (x, y) and a whole 10x10 pattern and outputs the folded 
 3. **Few fixed patterns.** The crop, its negative (mirror symmetry s -> -s), and a few Niu patterns cropped or tiled to 10x10. Train on 2, then 5, then 20, with the batch drawing the patterns at random each step.
 4. **Pattern sampler.** Structured random patterns: random blocks, stripes, bricks and checkerboards, random crops of Niu patterns with flips and shifts. Then thresholded Gaussian random fields with a random length scale. No iid random stitches (noisy, frustrated sheets).
 5. **Rigid modes per pattern.** The shift, tilt and spin penalties applied per pattern, since each pattern can drift to its own offset.
-6. **Evaluation.** Held-out patterns. For each, the gap of the network's energy to the per-pattern optimum (what xy-only reaches, about 0.865 on the crop), in percent. Seen patterns test fitting, held-out patterns test generalization.
+6. **Evaluation.** Evaluation patterns (generated from a separate seed, never trained on). For each, the gap of the network's energy to the per-pattern optimum (what xy-only reaches, about 0.865 on the crop), in percent. Training patterns test fitting, evaluation patterns test generalization.
 7. **Later: inverse design.** Optimize a pattern through the trained network to match a target shape.
