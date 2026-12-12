@@ -1,0 +1,74 @@
+"""Make a benchmark for the random-patterns training: evaluation patterns and the best energy for each.
+
+The evaluation patterns are generated with their own seed (see neuralstitches.pattern_fields) and are never
+trained on. For each one an xy-only network is trained on that pattern alone; its energy is the reference
+that random_patterns_train.py compares the big network against. The benchmark is made once and reused.
+
+Creates  <results-dir>/<name>/  with
+  config.json         the settings (size, kappa, number of patterns, seeds, the points the energies are measured at)
+  patterns.pt         the evaluation patterns, shape (n, Ny, Nx)
+  references.json     the xy-only energy of each pattern
+  models/xy_only_K.pt the xy-only network of pattern K
+  log.txt             the printed log
+
+  python experiments/random_patterns_benchmark.py --n 10 --seed 10000
+"""
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import torch
+
+from neuralstitches.energy import KnitShellMaterial
+from neuralstitches.network import DisplacementMLP
+from neuralstitches.pattern_fields import sample_field_patterns
+from neuralstitches.random_patterns import evaluate_energies
+from neuralstitches.train import sample_points, train_adam
+from predefined_train import Tee
+from run_knit import cpu_state
+
+
+def main(args):
+    name = args.name or f"fields_{args.size}x{args.size}_n{args.n}_seed{args.seed}_kappa{args.kappa:g}"
+    bench_dir = Path(args.results_dir) / name
+    if bench_dir.exists():
+        sys.exit(f"{bench_dir} exists already: the benchmark is made once; pick another --name or remove it")
+    (bench_dir / "models").mkdir(parents=True)
+    sys.stdout = Tee(sys.__stdout__, open(bench_dir / "log.txt", "w"))
+    print(f"benchmark folder {bench_dir}", flush=True)
+
+    torch.set_default_dtype(getattr(torch, args.dtype))
+    torch.set_default_device(args.device)
+    material = KnitShellMaterial(kappa=args.kappa)
+    Lx, Ly = material.domain_size(Nx=args.size, Ny=args.size)
+    patterns = sample_field_patterns(args.n, Ny=args.size, Nx=args.size, seed=args.seed).to(args.device)
+    eval_xy = sample_points(args.eval_points, hi=(Lx, Ly), seed=args.eval_points_seed)
+    (bench_dir / "config.json").write_text(json.dumps({"args": vars(args), "name": name}, indent=2))
+    torch.save(patterns.cpu(), bench_dir / "patterns.pt")
+
+    references = []
+    for k, pattern in enumerate(patterns):
+        model = DisplacementMLP(pattern_dim=0, domain_size=(Lx, Ly), zero_last_layer=False)
+        train_adam(pattern, material, n_steps=args.steps, batch_size=512, lr=0.01, seed=k, zero_last_layer=False, model=model, log_every=500)
+        references.append(evaluate_energies(material, model, pattern[None], eval_xy)[0])
+        torch.save(cpu_state(model.state_dict()), bench_dir / "models" / f"xy_only_{k}.pt")
+        print(f"pattern {k}: xy-only energy {references[-1]:.4f}", flush=True)
+    (bench_dir / "references.json").write_text(json.dumps({"energies": references}, indent=2))
+    print("saved", bench_dir)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--results-dir", default="../Results/Benchmarks")
+    parser.add_argument("--name", default=None, help="folder name (default: from the settings)")
+    parser.add_argument("--n", type=int, default=10, help="number of evaluation patterns")
+    parser.add_argument("--seed", type=int, default=10000, help="seed of the evaluation patterns (keep it away from the training seed)")
+    parser.add_argument("--size", type=int, default=10, help="stitches per side")
+    parser.add_argument("--kappa", type=float, default=1.0)
+    parser.add_argument("--steps", type=int, default=1500, help="Adam steps of each xy-only reference network")
+    parser.add_argument("--eval-points", type=int, default=2**13, help="points the energies are measured at, shared by all")
+    parser.add_argument("--eval-points-seed", type=int, default=1, help="seed of those points")
+    parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    parser.add_argument("--dtype", choices=["float64", "float32"], default="float32")
+    main(parser.parse_args())
