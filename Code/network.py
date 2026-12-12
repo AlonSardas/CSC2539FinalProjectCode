@@ -29,13 +29,22 @@ class DisplacementMLP(nn.Module):
         super().__init__()
         self.pattern_dim = pattern_dim
         self.register_buffer("domain_size", torch.tensor(domain_size), persistent=False)
+        linears = []
         layers = []
         d = 2 + pattern_dim
         for _ in range(num_hidden_layers):
-            layers += [nn.Linear(d, hidden_dim), nn.GELU()]
+            linears.append(nn.Linear(d, hidden_dim))
+            layers += [linears[-1], nn.GELU()]
             d = hidden_dim
         self.hidden = nn.Sequential(*layers)
         self.out = nn.Linear(d, out_dim)
+
+        if pattern_dim > 0:
+            # The default init scales first-layer weights by 1/sqrt(fan_in), so a long
+            # pattern vector shrinks the x, y weights and the net starts nearly constant
+            # in x, y. Rescale the x, y columns to the (x, y)-only init (fan_in = 2).
+            with torch.no_grad():
+                linears[0].weight[:, :2] *= ((2 + pattern_dim) / 2) ** 0.5
 
         if zero_last_layer:
             # Initial output is exactly zero everywhere -> flat configuration.
