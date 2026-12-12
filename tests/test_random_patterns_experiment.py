@@ -18,7 +18,10 @@ def test_benchmark_then_training_then_evaluation_are_three_separate_steps(tmp_pa
     bench = tmp_path / "bench" / "tiny"
     assert torch.load(bench / "patterns.pt").shape == (2, 10, 10)
     assert torch.allclose(torch.tensor(json.loads((bench / "patterns.json").read_text())["patterns"]), torch.load(bench / "patterns.pt"))
-    assert len(json.loads((bench / "references.json").read_text())["energies"]) == 2
+    references = json.loads((bench / "references.json").read_text())
+    assert len(references["energies"]) == 2 and len(references["flat_energies"]) == 2
+    histories = json.loads((bench / "histories.json").read_text())
+    assert len(histories) == 2 and all(len(h) == 3 for h in histories)  # one energy per step
     assert sorted(f.name for f in (bench / "models").iterdir()) == ["xy_only_0.pt", "xy_only_1.pt"]
 
     again = subprocess.run([sys.executable, "experiments/random_patterns_benchmark.py", "--name", "tiny", "--results-dir", str(tmp_path / "bench"),

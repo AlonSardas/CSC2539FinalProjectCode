@@ -7,7 +7,8 @@ that random_patterns_train.py compares the big network against. The benchmark is
 Creates  <results-dir>/<name>/  with
   config.json         the settings (size, kappa, number of patterns, seeds, the points the energies are measured at)
   patterns.pt         the evaluation patterns, shape (n, Ny, Nx); patterns.json is the same values, readable anywhere
-  references.json     the xy-only energy of each pattern
+  references.json     the xy-only energy of each pattern, and the energy of the flat sheet (where the training starts)
+  histories.json      the energy of every training step of each xy-only network (for the plot)
   models/xy_only_K.pt the xy-only network of pattern K
   log.txt             the printed log
 
@@ -48,14 +49,19 @@ def main(args):
     torch.save(patterns.cpu(), bench_dir / "patterns.pt")
     (bench_dir / "patterns.json").write_text(json.dumps({"seed": args.seed, "patterns": patterns.cpu().tolist()}))  # readable copy, shape (n, Ny, Nx)
 
-    references = []
+    flat_model = DisplacementMLP(pattern_dim=0, domain_size=(Lx, Ly), zero_last_layer=True)  # zero displacement: the flat sheet
+    flat_energies = evaluate_energies(material, flat_model, patterns, eval_xy)
+    print("flat-sheet energy per pattern:", [round(e, 4) for e in flat_energies], flush=True)
+    references, histories = [], []
     for k, pattern in enumerate(patterns):
         model = DisplacementMLP(pattern_dim=0, domain_size=(Lx, Ly), zero_last_layer=False)
-        train_adam(pattern, material, n_steps=args.steps, batch_size=512, lr=0.01, seed=k, zero_last_layer=False, model=model, log_every=500)
+        _, history = train_adam(pattern, material, n_steps=args.steps, batch_size=512, lr=0.01, seed=k, zero_last_layer=False, model=model, log_every=500)
+        histories.append(history)
         references.append(evaluate_energies(material, model, pattern[None], eval_xy)[0])
         torch.save(cpu_state(model.state_dict()), bench_dir / "models" / f"xy_only_{k}.pt")
         print(f"pattern {k}: xy-only energy {references[-1]:.4f}", flush=True)
-    (bench_dir / "references.json").write_text(json.dumps({"energies": references}, indent=2))
+    (bench_dir / "references.json").write_text(json.dumps({"energies": references, "flat_energies": flat_energies}, indent=2))
+    (bench_dir / "histories.json").write_text(json.dumps(histories))
     print("saved", bench_dir)
 
 
