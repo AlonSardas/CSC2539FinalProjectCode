@@ -6,7 +6,7 @@ that random_patterns_train.py compares the big network against. The benchmark is
 
 Creates  <results-dir>/<name>/  with
   config.json         the settings (size, kappa, number of patterns, seeds, the points the energies are measured at)
-  patterns.pt         the evaluation patterns, shape (n, Ny, Nx)
+  patterns.pt         the evaluation patterns, shape (n, Ny, Nx); patterns.json is the same values, readable anywhere
   references.json     the xy-only energy of each pattern
   models/xy_only_K.pt the xy-only network of pattern K
   log.txt             the printed log
@@ -46,6 +46,7 @@ def main(args):
     eval_xy = sample_points(args.eval_points, hi=(Lx, Ly), seed=args.eval_points_seed)
     (bench_dir / "config.json").write_text(json.dumps({"args": vars(args), "name": name}, indent=2))
     torch.save(patterns.cpu(), bench_dir / "patterns.pt")
+    (bench_dir / "patterns.json").write_text(json.dumps({"seed": args.seed, "patterns": patterns.cpu().tolist()}))  # readable copy, shape (n, Ny, Nx)
 
     references = []
     for k, pattern in enumerate(patterns):
