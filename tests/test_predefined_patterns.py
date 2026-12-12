@@ -8,12 +8,13 @@ from neuralstitches.predefined_patterns import train_on_predefined_patterns
 def test_trains_on_several_patterns_and_reports_each_energy():
     patterns = [torch.ones(2, 3), -torch.ones(2, 3), torch.tensor([[1.0, -1.0, 1.0], [-1.0, 1.0, -1.0]])]
     energy = KnitEnergy(kappa=1.0)
-    snapshots = []
+    calls = []
     model, history = train_on_predefined_patterns(
-        patterns, energy, n_steps=6, batch_size=8, snapshots=snapshots, snapshot_every=3, log_every=100
+        patterns, energy, n_steps=6, batch_size=8, snapshot_every=3, log_every=100,
+        on_snapshot=lambda step, m, h: calls.append((step, len(h))),
     )
     assert len(history) == 6 and all(len(h) == 3 for h in history)
-    assert [s["epoch"] for s in snapshots] == [0, 3, 6]
+    assert calls == [(0, 0), (3, 3), (6, 6)]  # the step and the history length so far
     assert model.pattern_dim == 6
 
 

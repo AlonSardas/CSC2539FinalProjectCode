@@ -17,7 +17,7 @@ def train_on_predefined_patterns(
     xy_init_scale: float = 10.0,
     log_every: int = 100,
     model: DisplacementMLP | None = None,
-    snapshots: list | None = None,
+    on_snapshot=None,
     snapshot_every: int = 0,
 ):
     """Train one network on several fixed stitch patterns at once with Adam.
@@ -27,9 +27,8 @@ def train_on_predefined_patterns(
     so all patterns pull on the same weights. All patterns must have the same (Ny, Nx) shape.
 
     A ready-made model can be given (default: a new network whose first-layer weights of the
-    x, y inputs are multiplied by `xy_init_scale`). With snapshot_every > 0 a copy of the weights
-    is appended to `snapshots` at the start and every that many steps, as
-    {"epoch", "kappa", "state_dict"}.
+    x, y inputs are multiplied by `xy_init_scale`). With snapshot_every > 0, on_snapshot(step, model,
+    history) is called at the start and every that many steps (the caller decides what to save).
     Returns the trained model and the history: one list of per-pattern energies for each step.
     """
     if len({tuple(p.shape) for p in patterns}) != 1:
@@ -47,13 +46,10 @@ def train_on_predefined_patterns(
     size = torch.tensor(domain, dtype=torch.get_default_dtype())
     n_patterns = len(patterns)
 
-    def snapshot(epoch: int) -> None:
-        snapshots.append({"epoch": epoch, "kappa": knit_energy.kappa, "state_dict": {k: v.clone() for k, v in model.state_dict().items()}})
-
     history = []
     start = time.perf_counter()
-    if snapshots is not None and snapshot_every:
-        snapshot(0)
+    if on_snapshot and snapshot_every:
+        on_snapshot(0, model, history)
     for step in range(n_steps):
         points = engine.draw(n_patterns * batch_size, dtype=torch.get_default_dtype()).to(size.device) * size
         optimizer.zero_grad()
@@ -66,6 +62,6 @@ def train_on_predefined_patterns(
         history.append(energies.tolist())
         if (step + 1) % log_every == 0 or step + 1 == n_steps:
             _log("step", step + 1, n_steps, sum(history[-1]) / n_patterns, start)
-        if snapshots is not None and snapshot_every and (step + 1) % snapshot_every == 0:
-            snapshot(step + 1)
+        if on_snapshot and snapshot_every and (step + 1) % snapshot_every == 0:
+            on_snapshot(step + 1, model, history)
     return model, history
