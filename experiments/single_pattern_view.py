@@ -1,6 +1,6 @@
-"""Step through the training snapshots of run_knit.py results with a slider (or the left/right keys).
+"""Step through the training snapshots of single_pattern_train.py results with a slider (or the left/right keys).
 
-python experiments/view_snapshots.py <result.pt> [<result2.pt> ...] [--labels A B] [--columns N] [--png out.png [--snapshot K]]
+python experiments/single_pattern_view.py <result.pt> [<result2.pt> ...] [--labels A B] [--columns N] [--png out.png [--snapshot K]]
 Several results are shown side by side (or in a grid) with the same camera, see neuralstitches.view.
 """
 import argparse
@@ -8,7 +8,7 @@ import argparse
 from neuralstitches.view import view_snapshots
 
 parser = argparse.ArgumentParser()
-parser.add_argument("results", nargs="+", help=".pt files written by run_knit.py with snapshots")
+parser.add_argument("results", nargs="+", help=".pt files written by single_pattern_train.py with snapshots")
 parser.add_argument("--labels", nargs="+", default=None, help="a title for each result")
 parser.add_argument("--columns", type=int, default=3, help="panels per row")
 parser.add_argument("--per-cell", type=int, default=4, help="surface resolution per stitch")

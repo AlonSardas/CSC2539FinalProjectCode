@@ -1,6 +1,6 @@
 """A slider viewer for training snapshots, shared by the experiments' viewers.
 
-view_snapshots shows one or more results (.pt files in the format of run_knit.py, with snapshots) in a grid
+view_snapshots shows one or more results (.pt files in the format of single_pattern_train.py, with snapshots) in a grid
 with the same camera; the slider (or the left/right keys) follows the first result and the others show the
 snapshot at the same relative position in their run. Each surface is rigidly aligned to the flat sheet
 (translation and rotation only, which change neither the shape nor the energy). Needs the `view` extra (pyvista).
@@ -32,7 +32,7 @@ def view_snapshots(results, labels=None, per_cell=4, png=None, snapshot=-1, colu
         """The snapshots of a result with the aligned surface points of each, and the grid they live on."""
         saved = torch.load(path, map_location="cpu")
         if not saved["snapshots"]:
-            sys.exit(f"no snapshots in {path}: run run_knit.py with --snapshot-every N or --continuation N")
+            sys.exit(f"no snapshots in {path}: run single_pattern_train.py with --snapshot-every N or --continuation N")
         config = saved["config"]
         knit_energy = KnitShellMaterial(**config["material"])
         pattern = config["pattern"]

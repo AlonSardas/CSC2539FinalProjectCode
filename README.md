@@ -16,7 +16,7 @@ Add `--extra view` for the 3D viewers (pyvista). uv installs Python 3.14 if it i
 ## Running
 
 ```bash
-uv run python experiments/run_knit.py --pattern-file patterns/knit_3e_squiggles.txt \
+uv run python experiments/single_pattern_train.py --pattern-file patterns/knit_3e_squiggles.txt \
     --kappa 1 --optimizer lbfgs --epochs 100 --points 4096 --xy-only
 ```
 
@@ -30,7 +30,7 @@ A run only trains and saves data: the `.pt` weights and the `.json` numbers are 
 
 ```bash
 uv run python experiments/view_result.py ../Results/Tests/<name>.pt          # surface and energy maps
-uv run python experiments/view_snapshots.py ../Results/Tests/<name>.pt       # snapshots with energies
+uv run python experiments/single_pattern_view.py ../Results/Tests/<name>.pt       # snapshots with energies
 uv run python experiments/plot_history.py ../Results/Tests/<name>.json       # energy vs epoch
 ```
 
@@ -40,7 +40,7 @@ uv run python experiments/plot_history.py ../Results/Tests/<name>.json       # e
 git clone <repo> && cd <repo>
 uv sync --extra cluster
 uv run python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
-uv run python experiments/run_knit.py --pattern-file patterns/knit_3e_squiggles.txt \
+uv run python experiments/single_pattern_train.py --pattern-file patterns/knit_3e_squiggles.txt \
     --kappa 1 --optimizer lbfgs --epochs 100 --points 4096 --xy-only --device cuda --dtype float32
 ```
 

@@ -11,7 +11,7 @@ from neuralstitches.plotting import plot_energy_maps, plot_result
 torch.set_default_dtype(torch.float64)
 
 parser = argparse.ArgumentParser()
-parser.add_argument("result", help="a .pt file written by run_knit.py")
+parser.add_argument("result", help="a .pt file written by single_pattern_train.py")
 parser.add_argument("--per-cell", type=int, default=6, help="surface resolution per stitch")
 args = parser.parse_args()
 

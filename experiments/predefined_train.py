@@ -21,26 +21,10 @@ from pathlib import Path
 import torch
 
 from neuralstitches.energy import KnitShellMaterial
+from neuralstitches.experiment_tools import Tee, cpu_state, summarize
 from neuralstitches.patterns import load_knit_pattern
 from neuralstitches.predefined_patterns import train_on_predefined_patterns
 from neuralstitches.train import sample_points
-from run_knit import cpu_state, summarize
-
-
-class Tee:
-    """Write to the terminal and to the log file."""
-
-    def __init__(self, *streams):
-        self.streams = streams
-
-    def write(self, text):
-        for stream in self.streams:
-            stream.write(text)
-            stream.flush()
-
-    def flush(self):
-        for stream in self.streams:
-            stream.flush()
 
 
 def main(args):

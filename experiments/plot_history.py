@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 parser = argparse.ArgumentParser()
-parser.add_argument("results", nargs="+", help=".json files written by run_knit.py")
+parser.add_argument("results", nargs="+", help=".json files written by single_pattern_train.py")
 args = parser.parse_args()
 
 fig, ax = plt.subplots()

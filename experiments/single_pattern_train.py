@@ -7,45 +7,10 @@ from pathlib import Path
 import torch
 
 from neuralstitches.energy import KnitShellMaterial
-from neuralstitches.geometry import compute_fundamental_forms
+from neuralstitches.experiment_tools import cpu_state, summarize
 from neuralstitches.network import DisplacementMLP
 from neuralstitches.patterns import load_knit_pattern
 from neuralstitches.train import sample_points, train_single_pattern, train_lbfgs, train_lbfgs_continuation
-
-
-def cpu_state(state_dict):
-    """A copy of a state dict on the CPU, so a result saved on a GPU loads anywhere."""
-    return {k: v.detach().cpu() for k, v in state_dict.items()}
-
-
-def summarize(model, knit_energy, pattern, history, final_energy):
-    """Scalar diagnostics of the final configuration, on a 32 x 32 grid of points."""
-    Lx, Ly = knit_energy.domain_size(Nx=pattern.shape[1], Ny=pattern.shape[0])
-    g = torch.linspace(0.5 / 32, 1 - 0.5 / 32, 32)
-    gx, gy = torch.meshgrid(g * Lx, g * Ly, indexing="xy")
-    xy = torch.stack([gx.flatten(), gy.flatten()], dim=1)
-    surface = model.surface(pattern)
-    a, b = compute_fundamental_forms(surface, xy)
-    stretch = torch.linalg.eigvalsh(a.detach()).sqrt()  # principal stretches, 1 = unstretched
-    R = surface(xy).detach()
-    density = knit_energy.compute_energy_density(model, xy, pattern).detach()
-    return {
-        "energy_start": history[0],
-        "energy_last": history[-1],
-        "energy_fresh_points": final_energy,
-        "flat_sheet_energy": (Lx * Ly * knit_energy.compute_energy_density(
-            DisplacementMLP(pattern_dim=model.pattern_dim, domain_size=(Lx, Ly), zero_last_layer=True), xy, pattern
-        ).detach().mean()).item(),
-        "stretch_min": stretch.min().item(),
-        "stretch_median": stretch.median().item(),
-        "stretch_max": stretch.max().item(),
-        "abs_b_max": b.detach().abs().max().item(),
-        "target_abs_b": knit_energy.kappa,
-        "density_mean": density.mean().item(),
-        "density_max": density.max().item(),
-        "z_range": [R[:, 2].min().item(), R[:, 2].max().item()],
-        "xy_extent": [(R[:, i].max() - R[:, i].min()).item() for i in range(2)],
-    }
 
 
 def main(args):

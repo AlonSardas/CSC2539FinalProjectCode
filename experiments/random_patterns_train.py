@@ -20,9 +20,8 @@ from pathlib import Path
 import torch
 
 from neuralstitches.energy import KnitShellMaterial
+from neuralstitches.experiment_tools import Tee, cpu_state
 from neuralstitches.random_patterns import train_on_random_patterns
-from predefined_train import Tee
-from run_knit import cpu_state
 
 
 def main(args):

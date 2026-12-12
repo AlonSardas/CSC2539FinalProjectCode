@@ -22,12 +22,11 @@ from pathlib import Path
 import torch
 
 from neuralstitches.energy import KnitShellMaterial
+from neuralstitches.experiment_tools import Tee, cpu_state
 from neuralstitches.network import DisplacementMLP
 from neuralstitches.pattern_fields import sample_field_patterns
 from neuralstitches.random_patterns import evaluate_energies
 from neuralstitches.train import sample_points, train_single_pattern
-from predefined_train import Tee
-from run_knit import cpu_state
 
 
 def main(args):

@@ -15,7 +15,7 @@ from neuralstitches.view import view_snapshots
 
 
 def assemble(run_dir: Path, name: str) -> Path:
-    """Write run_dir/view/<name>.pt in the format of run_knit.py, from the snapshots written so far."""
+    """Write run_dir/view/<name>.pt in the format of single_pattern_train.py, from the snapshots written so far."""
     config = json.loads((run_dir / "config.json").read_text())
     k = config["patterns"].index(name)
     pattern = torch.load(run_dir / "patterns.pt")[name]
