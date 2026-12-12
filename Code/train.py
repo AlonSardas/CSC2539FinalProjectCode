@@ -151,6 +151,7 @@ def train_adam(
     ramp: int = 0,
     settle_steps: int | None = None,
     snapshots: list | None = None,
+    snapshot_every: int = 0,
 ):
     """Minimize the total energy with Adam, using a fresh batch of Sobol points each step.
 
@@ -159,6 +160,7 @@ def train_adam(
     weights and the Adam state carrying on: n_steps are split evenly over the stages, and the last
     stage runs settle_steps (default: as long as the others). A copy of the weights is appended to
     `snapshots` at the start and at the end of every stage, as {"epoch", "kappa", "state_dict"}.
+    Without a ramp, snapshot_every > 0 gives a snapshot at the start and every that many steps.
     Returns the trained model and the (batch) energy at each step, at that step's kappa.
     """
     domain = knit_energy.domain_size(pattern)
@@ -183,7 +185,7 @@ def train_adam(
 
     history = []
     start = time.perf_counter()
-    if ramp and snapshots is not None:
+    if snapshots is not None and (ramp or snapshot_every):
         snapshot(0, 0)
     for step in range(total_steps):
         stage = min(step // stage_steps, stages - 1)
@@ -196,7 +198,10 @@ def train_adam(
         history.append(loss.item())
         if (step + 1) % log_every == 0 or step + 1 == total_steps:
             _log("step" + (f" (kappa {knit_energy.kappa:.2f})" if ramp else ""), step + 1, total_steps, history[-1], start)
-        if ramp and snapshots is not None and (step + 1 == total_steps or (step + 1) % stage_steps == 0 and stage < stages - 1):
-            snapshot(step + 1, stage)
+        if snapshots is not None:
+            if ramp and (step + 1 == total_steps or (step + 1) % stage_steps == 0 and stage < stages - 1):
+                snapshot(step + 1, stage)
+            elif not ramp and snapshot_every and (step + 1) % snapshot_every == 0:
+                snapshot(step + 1, 0)
     knit_energy.kappa = final_kappa
     return model, history

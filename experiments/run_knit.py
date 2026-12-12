@@ -88,10 +88,10 @@ def main(args):
     model0 = DisplacementMLP(pattern_dim=0 if args.xy_only else pattern.numel(), domain_size=(Lx, Ly), zero_last_layer=False)
     if args.optimizer == "adam":
         lr = args.lr or 1e-3
-        snapshots = [] if args.continuation else None
+        snapshots = [] if args.continuation or args.snapshot_every else None
         model, history = train_adam(
             pattern, knit_energy, n_steps=args.steps, batch_size=args.batch, lr=lr, zero_last_layer=False, model=model0,
-            ramp=args.continuation, settle_steps=args.settle_epochs, snapshots=snapshots,
+            ramp=args.continuation, settle_steps=args.settle_epochs, snapshots=snapshots, snapshot_every=args.snapshot_every,
         )
         x_label = "step"
     elif args.continuation:
@@ -163,7 +163,7 @@ if __name__ == "__main__":
     parser.add_argument("--continuation", type=int, default=0, help="ramp kappa in this many stages (the epochs or steps are split evenly)")
     parser.add_argument("--settle-epochs", type=int, default=None, help="continuation: epochs (lbfgs) or steps (adam) of the last stage, default as the others")
     parser.add_argument("--interpolate", action="store_true", help="blend the preferred curvature bilinearly between cell centers (default: per-cell values)")
-    parser.add_argument("--snapshot-every", type=int, default=0, help="lbfgs: save the network (and its energy) every this many epochs")
+    parser.add_argument("--snapshot-every", type=int, default=0, help="save the network (and its energy) every this many epochs (lbfgs) or steps (adam)")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu", help="cpu or cuda (default: cuda if available)")
     parser.add_argument("--dtype", choices=["float64", "float32"], default="float64")
     parser.add_argument("--xy-only", action="store_true", help="network takes only (x, y), not the pattern")
