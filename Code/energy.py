@@ -140,9 +140,8 @@ class KnitShellMaterial:
         self.interpolate = interpolate
         self.forms = FUNDAMENTAL_FORMS[derivatives]  # "autograd" or "finite_difference"
 
-    def domain_size(self, pattern: torch.Tensor) -> tuple[float, float]:
-        """(Lx, Ly) = (Nx * dx, Ny * dy) for a (Ny, Nx) pattern."""
-        Ny, Nx = pattern.shape
+    def domain_size(self, Nx: int, Ny: int) -> tuple[float, float]:
+        """(Lx, Ly) = (Nx * dx, Ny * dy) for Nx stitches across and Ny stitches up."""
         return Nx * self.dx, Ny * self.dy
 
     def stitch_values(self, pattern: torch.Tensor, xy: torch.Tensor) -> torch.Tensor:
@@ -176,7 +175,7 @@ class KnitShellMaterial:
 
         pattern: (Ny, Nx) stitch grid.
         """
-        Lx, Ly = self.domain_size(pattern)
+        Lx, Ly = self.domain_size(Nx=pattern.shape[1], Ny=pattern.shape[0])
         density = self.compute_energy_density(model, xy, pattern)
         # true: area_param * mean(density * sqrt(det a0)); a0 = I gives sqrt(det a0) = 1,
         # so it is just Lx * Ly * mean(density)

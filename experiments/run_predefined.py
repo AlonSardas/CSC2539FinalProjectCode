@@ -54,7 +54,7 @@ def main(args):
     files = sorted(Path(args.pattern_dir).glob("*.txt"))
     patterns = [load_knit_pattern(f) for f in files]
     knit_energy = KnitShellMaterial(kappa=args.kappa)
-    Lx, Ly = knit_energy.domain_size(patterns[0])
+    Lx, Ly = knit_energy.domain_size(Nx=patterns[0].shape[1], Ny=patterns[0].shape[0])
     names = [f.stem for f in files]
     print(f"device {args.device}, dtype {args.dtype}, {len(patterns)} patterns {names}, domain {Lx:.1f} x {Ly:.1f}", flush=True)
 

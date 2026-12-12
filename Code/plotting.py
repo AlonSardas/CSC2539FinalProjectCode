@@ -12,7 +12,7 @@ def plot_result(model, knit_energy: KnitShellMaterial, pattern, history, x_label
     interactive 3D plot (rotate it with the mouse when the figure is shown).
     """
     Ny, Nx = pattern.shape
-    Lx, Ly = knit_energy.domain_size(pattern)
+    Lx, Ly = knit_energy.domain_size(Nx=pattern.shape[1], Ny=pattern.shape[0])
     nx, ny = Nx * per_cell, Ny * per_cell
     gx, gy = torch.meshgrid(torch.linspace(0, Lx, nx), torch.linspace(0, Ly, ny), indexing="xy")
     grid_xy = torch.stack([gx.flatten(), gy.flatten()], dim=1)
@@ -50,7 +50,7 @@ def plot_energy_maps(model, knit_energy: KnitShellMaterial, pattern, per_cell=6,
     Each title gives the total energy of that term (integral over the domain).
     """
     Ny, Nx = pattern.shape
-    Lx, Ly = knit_energy.domain_size(pattern)
+    Lx, Ly = knit_energy.domain_size(Nx=pattern.shape[1], Ny=pattern.shape[0])
     nx, ny = Nx * per_cell, Ny * per_cell
     # cell-centered grid, evaluated in chunks to limit memory
     gx, gy = torch.meshgrid(

@@ -77,7 +77,7 @@ def train_lbfgs(
     many epochs is appended to the list `snapshots` as {"epoch", "state_dict"}.
     Returns the trained model and the energy at the start of each epoch.
     """
-    domain = knit_energy.domain_size(pattern)
+    domain = knit_energy.domain_size(Nx=pattern.shape[1], Ny=pattern.shape[0])
     torch.manual_seed(seed)
     model = model or DisplacementMLP(pattern_dim=pattern.numel(), domain_size=domain, zero_last_layer=zero_last_layer)
     xy = sample_points(n_points, hi=domain, seed=seed)
@@ -110,7 +110,7 @@ def train_lbfgs_continuation(
     final_kappa = knit_energy.kappa
     epochs_per_step = n_epochs // n_steps
     step_epochs = [epochs_per_step] * (n_steps - 1) + [settle_epochs or epochs_per_step]
-    domain = knit_energy.domain_size(pattern)
+    domain = knit_energy.domain_size(Nx=pattern.shape[1], Ny=pattern.shape[0])
     torch.manual_seed(seed)
     model = DisplacementMLP(pattern_dim=pattern.numel(), domain_size=domain, zero_last_layer=zero_last_layer)
     xy = sample_points(n_points, hi=domain, seed=seed)
@@ -191,7 +191,7 @@ def train_adam(
     shift_weight, tilt_weight and spin_weight add the weak rigid-mode penalties of `rigid_mode_penalty` to the loss.
     Returns the trained model and the (batch) energy at each step, at that step's kappa.
     """
-    domain = knit_energy.domain_size(pattern)
+    domain = knit_energy.domain_size(Nx=pattern.shape[1], Ny=pattern.shape[0])
     torch.manual_seed(seed)
     model = model or DisplacementMLP(pattern_dim=pattern.numel(), domain_size=domain, zero_last_layer=zero_last_layer)
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)

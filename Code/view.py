@@ -65,7 +65,7 @@ def view_snapshots(results, labels=None, per_cell=4, png=None, snapshot=-1):
         knit_energy = KnitShellMaterial(**config["material"])
         pattern = config["pattern"]
         Ny, Nx = pattern.shape
-        Lx, Ly = knit_energy.domain_size(pattern)
+        Lx, Ly = knit_energy.domain_size(Nx=pattern.shape[1], Ny=pattern.shape[0])
         nx, ny = Nx * per_cell, Ny * per_cell
         gx, gy = torch.meshgrid(torch.linspace(0, Lx, nx), torch.linspace(0, Ly, ny), indexing="xy")
         grid_xy = torch.stack([gx.flatten(), gy.flatten()], dim=1)

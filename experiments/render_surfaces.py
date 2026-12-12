@@ -27,7 +27,7 @@ def from_result(path):
     ke = KnitShellMaterial(**config["material"])
     pattern = config["pattern"]
     Ny, Nx = pattern.shape
-    Lx, Ly = ke.domain_size(pattern)
+    Lx, Ly = ke.domain_size(Nx=pattern.shape[1], Ny=pattern.shape[0])
     nx, ny = Nx * args.per_cell, Ny * args.per_cell
     gx, gy = torch.meshgrid(torch.linspace(0, Lx, nx), torch.linspace(0, Ly, ny), indexing="xy")
     xy = torch.stack([gx.flatten(), gy.flatten()], dim=1)

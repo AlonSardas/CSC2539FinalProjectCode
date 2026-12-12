@@ -40,7 +40,7 @@ def read_vtp(path):
 
 pattern = load_knit_pattern("patterns/knit_3e_squiggles.txt")
 ke = KnitShellMaterial(kappa=1.0)
-Lx, Ly = ke.domain_size(pattern)
+Lx, Ly = ke.domain_size(Nx=pattern.shape[1], Ny=pattern.shape[0])
 arr = read_vtp(VTP)
 flat, deformed = arr["rvertices"].astype(float), arr["Points"].astype(float)
 xy = torch.tensor(flat[:, :2]) + torch.tensor([Lx / 2, Ly / 2])

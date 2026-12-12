@@ -30,7 +30,7 @@ def brick_pattern(nx: int = 16, ny: int = 16, brick_w: int = 4, brick_h: int = 2
 
 def energy_terms(knit_energy, model, pattern, points, chunk=1024):
     """Total stretching and bending energy of the model, from the given uniform points (in chunks)."""
-    Lx, Ly = knit_energy.domain_size(pattern)
+    Lx, Ly = knit_energy.domain_size(Nx=pattern.shape[1], Ny=pattern.shape[0])
     terms = [torch.cat(t) for t in zip(*[
         [x.detach() for x in knit_energy.compute_energy_terms(model, c, pattern)] for c in points.split(chunk)
     ])]
@@ -39,7 +39,7 @@ def energy_terms(knit_energy, model, pattern, points, chunk=1024):
 
 def summarize(model, knit_energy, pattern, history, final_energy):
     """Scalar diagnostics of the final configuration, on a 32 x 32 grid of points."""
-    Lx, Ly = knit_energy.domain_size(pattern)
+    Lx, Ly = knit_energy.domain_size(Nx=pattern.shape[1], Ny=pattern.shape[0])
     g = torch.linspace(0.5 / 32, 1 - 0.5 / 32, 32)
     gx, gy = torch.meshgrid(g * Lx, g * Ly, indexing="xy")
     xy = torch.stack([gx.flatten(), gy.flatten()], dim=1)
@@ -80,7 +80,7 @@ def main(args):
         pattern = brick_pattern(args.size, args.size)
         tag = f"{args.size}x{args.size}"
     knit_energy = KnitShellMaterial(kappa=args.kappa, derivatives=args.derivatives, interpolate=args.interpolate)
-    Lx, Ly = knit_energy.domain_size(pattern)
+    Lx, Ly = knit_energy.domain_size(Nx=pattern.shape[1], Ny=pattern.shape[0])
 
     print(f"pattern {tuple(pattern.shape)}, domain {Lx:.1f} x {Ly:.1f}, kappa {args.kappa}, optimizer {args.optimizer}", flush=True)
     kappas, steps, snapshots = None, None, None

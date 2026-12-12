@@ -33,7 +33,7 @@ def train_on_predefined_patterns(
     """
     if len({tuple(p.shape) for p in patterns}) != 1:
         raise ValueError("all patterns must have the same shape")
-    domain = knit_energy.domain_size(patterns[0])
+    domain = knit_energy.domain_size(Nx=patterns[0].shape[1], Ny=patterns[0].shape[0])
     torch.manual_seed(seed)
     if model is None:
         model = DisplacementMLP(pattern_dim=patterns[0].numel(), domain_size=domain, zero_last_layer=False)
