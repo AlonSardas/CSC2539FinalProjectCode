@@ -4,9 +4,9 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .energy import KnitShellMaterial
-from .network import DisplacementMLP
-from .utils.pyvistautils import align_rigidly
+from neuralstitches.energy import KnitShellMaterial
+from neuralstitches.network import DisplacementMLP
+from neuralstitches.utils.pyvistautils import align_rigidly
 
 
 def load_panel(path, label: str | None = None, per_cell: int = 4) -> dict:
@@ -49,7 +49,7 @@ def load_panel(path, label: str | None = None, per_cell: int = 4) -> dict:
 
 def view_snapshots(results, labels=None, per_cell: int = 4, png=None, snapshot: int = -1, columns: int = 3) -> None:
     """Open the slider viewer (or write a screenshot with png=...) on result files with snapshots, see load_panel."""
-    from .utils.pyvistautils import show_surface_snapshots
+    from neuralstitches.utils.pyvistautils import show_surface_snapshots
 
     labels = labels or [None] * len(results)
     panels = [load_panel(path, label, per_cell) for path, label in zip(results, labels)]

@@ -1,6 +1,6 @@
 import torch
 
-from .geometry import FUNDAMENTAL_FORMS, compute_fundamental_forms
+from neuralstitches.geometry import FUNDAMENTAL_FORMS, compute_fundamental_forms
 
 
 def elastic_norm_sq(M: torch.Tensor, nu: float, young: float = 1.0) -> torch.Tensor:

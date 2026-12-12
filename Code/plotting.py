@@ -2,7 +2,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 
-from .energy import KnitShellMaterial
+from neuralstitches.energy import KnitShellMaterial
 
 
 def plot_result(model, knit_energy: KnitShellMaterial, pattern, history, x_label="epoch", final_energy=None, per_cell=6):

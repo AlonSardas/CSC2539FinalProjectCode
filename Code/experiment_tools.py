@@ -1,9 +1,9 @@
 """Helpers shared by the experiment scripts (each script stays standalone and imports only from here and the package)."""
 import torch
 
-from .energy import KnitShellMaterial
-from .geometry import compute_fundamental_forms
-from .network import DisplacementMLP
+from neuralstitches.energy import KnitShellMaterial
+from neuralstitches.geometry import compute_fundamental_forms
+from neuralstitches.network import DisplacementMLP
 
 
 def cpu_state(state_dict):

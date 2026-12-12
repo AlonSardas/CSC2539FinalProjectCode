@@ -2,9 +2,9 @@ import time
 
 import torch
 
-from .energy import KnitShellMaterial
-from .network import DisplacementMLP
-from .utils.ioutils import log_progress
+from neuralstitches.energy import KnitShellMaterial
+from neuralstitches.network import DisplacementMLP
+from neuralstitches.utils.ioutils import log_progress
 
 
 def train_on_predefined_patterns(

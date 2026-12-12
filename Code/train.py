@@ -2,10 +2,10 @@ import time
 
 import torch
 
-from .energy import KnitShellMaterial
-from .geometry import mean_unit_normal
-from .network import DisplacementMLP
-from .utils.ioutils import log_progress
+from neuralstitches.energy import KnitShellMaterial
+from neuralstitches.geometry import mean_unit_normal
+from neuralstitches.network import DisplacementMLP
+from neuralstitches.utils.ioutils import log_progress
 
 
 def sample_points(n: int, lo=(0.0, 0.0), hi=(1.0, 1.0), seed: int = 0) -> torch.Tensor:
