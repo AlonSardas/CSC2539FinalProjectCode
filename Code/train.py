@@ -3,6 +3,7 @@ import time
 import torch
 
 from .energy import KnitEnergy
+from .geometry import mean_unit_normal
 from .network import DisplacementMLP
 
 
@@ -138,6 +139,29 @@ def train_lbfgs_continuation(
     return model, history, kappas, steps
 
 
+def rigid_mode_penalty(
+    model, pattern, xy, shift_weight: float, tilt_weight: float, spin_weight: float = 0.0, center=(0.0, 0.0)
+) -> torch.Tensor:
+    """Weak penalty on the rigid motions the energy cannot see, evaluated at the points xy.
+
+    shift_weight * |mean displacement|^2 pins the translation; tilt_weight * |mean unit normal - z|^2
+    pins the tilt (the flat sheet has normal z); spin_weight * |mean((x - cx) uy - (y - cy) ux)|^2 pins
+    the spin about z (the center (cx, cy) is the sheet center).
+    """
+    penalty = xy.new_zeros(())
+    if shift_weight:
+        penalty = penalty + shift_weight * model(xy, pattern.flatten()).mean(0).pow(2).sum()
+    if spin_weight:
+        # mean of (position relative to the center) x (displacement): largest when they are perpendicular (a swirl), 0 when parallel
+        u = model(xy, pattern.flatten())
+        c = xy - xy.new_tensor(center)
+        penalty = penalty + spin_weight * (c[:, 0] * u[:, 1] - c[:, 1] * u[:, 0]).mean().pow(2)
+    if tilt_weight:
+        z = torch.tensor([0.0, 0.0, 1.0], dtype=xy.dtype, device=xy.device)
+        penalty = penalty + tilt_weight * (mean_unit_normal(model.surface(pattern), xy) - z).pow(2).sum()
+    return penalty
+
+
 def train_adam(
     pattern: torch.Tensor,
     knit_energy: KnitEnergy,
@@ -152,6 +176,9 @@ def train_adam(
     settle_steps: int | None = None,
     snapshots: list | None = None,
     snapshot_every: int = 0,
+    shift_weight: float = 0.0,
+    tilt_weight: float = 0.0,
+    spin_weight: float = 0.0,
 ):
     """Minimize the total energy with Adam, using a fresh batch of Sobol points each step.
 
@@ -161,6 +188,7 @@ def train_adam(
     stage runs settle_steps (default: as long as the others). A copy of the weights is appended to
     `snapshots` at the start and at the end of every stage, as {"epoch", "kappa", "state_dict"}.
     Without a ramp, snapshot_every > 0 gives a snapshot at the start and every that many steps.
+    shift_weight, tilt_weight and spin_weight add the weak rigid-mode penalties of `rigid_mode_penalty` to the loss.
     Returns the trained model and the (batch) energy at each step, at that step's kappa.
     """
     domain = knit_energy.domain_size(pattern)
@@ -193,7 +221,7 @@ def train_adam(
         xy = engine.draw(batch_size, dtype=torch.get_default_dtype()).to(size.device) * size
         optimizer.zero_grad()
         loss = knit_energy.compute_total_energy(model, xy, pattern)
-        loss.backward()
+        (loss + rigid_mode_penalty(model, pattern, xy, shift_weight, tilt_weight, spin_weight, (domain[0] / 2, domain[1] / 2))).backward()
         optimizer.step()
         history.append(loss.item())
         if (step + 1) % log_every == 0 or step + 1 == total_steps:

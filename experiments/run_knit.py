@@ -86,12 +86,16 @@ def main(args):
     kappas, steps, snapshots = None, None, None
     torch.manual_seed(args.seed)
     model0 = DisplacementMLP(pattern_dim=0 if args.xy_only else pattern.numel(), domain_size=(Lx, Ly), zero_last_layer=False)
+    if args.xy_init_scale != 1:
+        with torch.no_grad():
+            model0.hidden[0].weight[:, :2] *= args.xy_init_scale  # the first-layer weights of the x, y inputs
     if args.optimizer == "adam":
         lr = args.lr or 1e-3
         snapshots = [] if args.continuation or args.snapshot_every else None
         model, history = train_adam(
             pattern, knit_energy, n_steps=args.steps, batch_size=args.batch, lr=lr, zero_last_layer=False, model=model0,
             ramp=args.continuation, settle_steps=args.settle_epochs, snapshots=snapshots, snapshot_every=args.snapshot_every, seed=args.seed,
+            shift_weight=args.shift_weight, tilt_weight=args.tilt_weight, spin_weight=args.spin_weight,
         )
         x_label = "step"
     elif args.continuation:
@@ -132,7 +136,7 @@ def main(args):
     print("computing diagnostics", flush=True)
 
     run = f"steps{args.steps}_batch{args.batch}" if args.optimizer == "adam" else f"epochs{args.epochs}_points{args.points}"
-    deriv = ("_xyonly" if args.xy_only else "") + ("_interp" if args.interpolate else "") + ("_float32" if args.dtype == "float32" else "") + (f"_snap{args.snapshot_every}" if args.snapshot_every else "") + (f"_seed{args.seed}" if args.seed else "") + ("" if args.derivatives == "autograd" else "_fd") + (f"_cont{args.continuation}" if args.continuation else "")
+    deriv = ("_xyonly" if args.xy_only else "") + ("_interp" if args.interpolate else "") + ("_float32" if args.dtype == "float32" else "") + (f"_snap{args.snapshot_every}" if args.snapshot_every else "") + (f"_pin{args.shift_weight:g}-{args.tilt_weight:g}-{args.spin_weight:g}" if args.shift_weight or args.tilt_weight or args.spin_weight else "") + (f"_xyscale{args.xy_init_scale:g}" if args.xy_init_scale != 1 else "") + (f"_seed{args.seed}" if args.seed else "") + ("" if args.derivatives == "autograd" else "_fd") + (f"_cont{args.continuation}" if args.continuation else "")
     name = f"knit_{tag}_kappa{args.kappa:g}_{args.optimizer}_{run}_lr{lr:g}{deriv}"
     results_dir = Path(os.environ.get("KNIT_RESULTS", "../Results/Tests"))
     result_path = results_dir / f"{name}.pt"
@@ -167,6 +171,10 @@ if __name__ == "__main__":
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu", help="cpu or cuda (default: cuda if available)")
     parser.add_argument("--dtype", choices=["float64", "float32"], default="float64")
     parser.add_argument("--seed", type=int, default=0, help="random seed of the network initialization and the Sobol points")
+    parser.add_argument("--shift-weight", type=float, default=0.0, help="Adam: weight of the penalty on the mean displacement (pins translation)")
+    parser.add_argument("--tilt-weight", type=float, default=0.0, help="Adam: weight of the penalty on the mean unit normal minus z (pins rotation)")
+    parser.add_argument("--spin-weight", type=float, default=0.0, help="Adam: weight of the penalty on the mean spin about z (pins in-plane rotation)")
+    parser.add_argument("--xy-init-scale", type=float, default=1.0, help="extra factor on the initial first-layer weights of the x, y inputs (pattern network)")
     parser.add_argument("--xy-only", action="store_true", help="network takes only (x, y), not the pattern")
     parser.add_argument("--epochs", type=int, default=100, help="lbfgs")
     parser.add_argument("--points", type=int, default=2**11, help="lbfgs: fixed collocation points")

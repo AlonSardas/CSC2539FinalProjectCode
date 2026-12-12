@@ -40,11 +40,12 @@ class DisplacementMLP(nn.Module):
         self.out = nn.Linear(d, out_dim)
 
         if pattern_dim > 0:
-            # The default init scales first-layer weights by 1/sqrt(fan_in), so a long
-            # pattern vector shrinks the x, y weights and the net starts nearly constant
-            # in x, y. Rescale the x, y columns to the (x, y)-only init (fan_in = 2).
+            # Start as the (x, y)-only network: the pattern columns are zero (they grow during
+            # training) and the x, y columns get the (x, y)-only init (fan_in = 2) instead of
+            # the default 1/sqrt(fan_in) that a long pattern vector would shrink.
             with torch.no_grad():
                 linears[0].weight[:, :2] *= ((2 + pattern_dim) / 2) ** 0.5
+                linears[0].weight[:, 2:] = 0.0
 
         if zero_last_layer:
             # Initial output is exactly zero everywhere -> flat configuration.

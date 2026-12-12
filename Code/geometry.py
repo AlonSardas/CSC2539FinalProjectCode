@@ -63,6 +63,16 @@ def compute_fundamental_forms(R, xy: torch.Tensor):
     return a, b
 
 
+def mean_unit_normal(R, xy: torch.Tensor) -> torch.Tensor:
+    """Mean over the points xy of the unit normal N_hat = d_1 R x d_2 R / |.| of the surface R, shape (3,)."""
+    if not xy.requires_grad:
+        xy = xy.detach().requires_grad_(True)
+    position = R(xy)
+    dR = torch.stack([_grad(position[:, i], xy) for i in range(3)], dim=1)  # (N, 3, 2)
+    N = torch.cross(dR[:, :, 0], dR[:, :, 1], dim=1)
+    return (N / N.norm(dim=1, keepdim=True)).mean(0)
+
+
 def compute_fundamental_forms_fd(R, xy: torch.Tensor, delta: float = 3e-4):
     """Same as compute_fundamental_forms, with central finite differences of R.
 
