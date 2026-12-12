@@ -110,8 +110,8 @@ def interpolate_pattern(
     return out[0, 0, 0]
 
 
-class KnitEnergy:
-    """Thin-shell energy of a knit/purl sheet: stores the material properties.
+class KnitShellMaterial:
+    """The effective thin-shell material of a knit/purl sheet (not tied to any one pattern), with its energy.
 
     The reference metric is a0 = I and the preferred second fundamental form is
     b0 = -kappa * diag(s, -s), where s(x, y) in [-1, 1] is the stitch pattern (s = 1: knit,

@@ -2,14 +2,14 @@ import time
 
 import torch
 
-from .energy import KnitEnergy
+from .energy import KnitShellMaterial
 from .network import DisplacementMLP
 from .train import _log
 
 
 def train_on_predefined_patterns(
     patterns: list[torch.Tensor],
-    knit_energy: KnitEnergy,
+    knit_energy: KnitShellMaterial,
     n_steps: int = 3000,
     batch_size: int = 512,
     lr: float = 1e-2,

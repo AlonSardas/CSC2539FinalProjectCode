@@ -2,10 +2,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 
-from .energy import KnitEnergy
+from .energy import KnitShellMaterial
 
 
-def plot_result(model, knit_energy: KnitEnergy, pattern, history, x_label="epoch", final_energy=None, per_cell=6):
+def plot_result(model, knit_energy: KnitShellMaterial, pattern, history, x_label="epoch", final_energy=None, per_cell=6):
     """Figure with the stitch pattern, the energy history and the final surface.
 
     The surface is evaluated on per_cell x per_cell points per stitch and shown as an
@@ -44,7 +44,7 @@ def plot_result(model, knit_energy: KnitEnergy, pattern, history, x_label="epoch
     return fig
 
 
-def plot_energy_maps(model, knit_energy: KnitEnergy, pattern, per_cell=6, chunk=1024):
+def plot_energy_maps(model, knit_energy: KnitShellMaterial, pattern, per_cell=6, chunk=1024):
     """Maps of the stretching and bending energy density over the domain, next to the pattern.
 
     Each title gives the total energy of that term (integral over the domain).

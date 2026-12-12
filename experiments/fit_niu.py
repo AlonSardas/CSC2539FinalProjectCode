@@ -7,7 +7,7 @@ Results are saved as niufit_squiggles_{fit,relaxed}.pt and a .json in ../Results
 import base64, copy, json, re, time, zlib
 import numpy as np
 import torch
-from neuralstitches.energy import KnitEnergy
+from neuralstitches.energy import KnitShellMaterial
 from neuralstitches.network import DisplacementMLP
 from neuralstitches.patterns import load_knit_pattern
 from neuralstitches.train import _lbfgs_epochs, sample_points
@@ -39,7 +39,7 @@ def read_vtp(path):
 
 
 pattern = load_knit_pattern("patterns/knit_3e_squiggles.txt")
-ke = KnitEnergy(kappa=1.0)
+ke = KnitShellMaterial(kappa=1.0)
 Lx, Ly = ke.domain_size(pattern)
 arr = read_vtp(VTP)
 flat, deformed = arr["rvertices"].astype(float), arr["Points"].astype(float)

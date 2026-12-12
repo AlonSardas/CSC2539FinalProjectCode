@@ -19,7 +19,7 @@ from pathlib import Path
 
 import torch
 
-from neuralstitches.energy import KnitEnergy
+from neuralstitches.energy import KnitShellMaterial
 from neuralstitches.patterns import load_knit_pattern
 from neuralstitches.predefined_patterns import train_on_predefined_patterns
 from neuralstitches.train import sample_points
@@ -53,7 +53,7 @@ def main(args):
     torch.set_default_device(args.device)
     files = sorted(Path(args.pattern_dir).glob("*.txt"))
     patterns = [load_knit_pattern(f) for f in files]
-    knit_energy = KnitEnergy(kappa=args.kappa)
+    knit_energy = KnitShellMaterial(kappa=args.kappa)
     Lx, Ly = knit_energy.domain_size(patterns[0])
     names = [f.stem for f in files]
     print(f"device {args.device}, dtype {args.dtype}, {len(patterns)} patterns {names}, domain {Lx:.1f} x {Ly:.1f}", flush=True)

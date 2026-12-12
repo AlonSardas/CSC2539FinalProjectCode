@@ -1,6 +1,6 @@
 import torch
 
-from neuralstitches.energy import KnitEnergy, compute_thin_shell_energy_density, interpolate_pattern, lookup_pattern
+from neuralstitches.energy import KnitShellMaterial, compute_thin_shell_energy_density, interpolate_pattern, lookup_pattern
 from neuralstitches.network import DisplacementMLP
 
 
@@ -47,7 +47,7 @@ def test_lookup_pattern_returns_the_cell_value():
 
 def test_knit_energy_constant_pattern():
     h, nu, young = 0.2, 0.3, 2.0
-    energy = KnitEnergy(h, nu, young)
+    energy = KnitShellMaterial(h, nu, young)
     pattern = torch.ones(3, 4)
     xy = torch.rand(8, 2) * torch.tensor([4.0, 3.0])
     u = energy.compute_energy_density(DisplacementMLP(pattern_dim=12), xy, pattern)
@@ -67,7 +67,7 @@ def test_pattern_is_a_constant_network_input():
 
     pattern = torch.linspace(-1, 1, 12).reshape(3, 4)
     xy = torch.rand(8, 2) * torch.tensor([4.0, 3.0])
-    energy = KnitEnergy()
+    energy = KnitShellMaterial()
     u = energy.compute_energy_density(DependsOnPatternOnly(pattern_dim=12), xy, pattern)
     u_flat = energy.compute_energy_density(DisplacementMLP(pattern_dim=12), xy, pattern)
     assert u_flat.abs().min() > 0
@@ -77,7 +77,7 @@ def test_pattern_is_a_constant_network_input():
 def test_pattern_receives_gradient():
     pattern = torch.rand(3, 4, requires_grad=True)
     model = DisplacementMLP(pattern_dim=12, zero_last_layer=False)
-    KnitEnergy().compute_energy_density(model, torch.rand(8, 2) * 3, pattern).mean().backward()
+    KnitShellMaterial().compute_energy_density(model, torch.rand(8, 2) * 3, pattern).mean().backward()
     assert pattern.grad is not None and pattern.grad.abs().sum() > 0
 
 
@@ -93,19 +93,19 @@ def test_lookup_pattern_cell_size():
 def test_total_energy_scales_with_stitch_size_and_kappa():
     model, pattern = DisplacementMLP(pattern_dim=12), torch.ones(3, 4)
     xy = torch.rand(8, 2) * 3
-    a = KnitEnergy(dx=1.0, dy=1.0).compute_total_energy(model, xy, pattern)
-    b = KnitEnergy(dx=1.4, dy=1.2).compute_total_energy(model, xy, pattern)
+    a = KnitShellMaterial(dx=1.0, dy=1.0).compute_total_energy(model, xy, pattern)
+    b = KnitShellMaterial(dx=1.4, dy=1.2).compute_total_energy(model, xy, pattern)
     torch.testing.assert_close(b, a * 1.4 * 1.2)
 
     # flat sheet, constant s: bending only, so the energy is quadratic in kappa
-    half = KnitEnergy(kappa=0.5).compute_total_energy(model, xy, pattern)
-    full = KnitEnergy(kappa=1.0).compute_total_energy(model, xy, pattern)
+    half = KnitShellMaterial(kappa=0.5).compute_total_energy(model, xy, pattern)
+    full = KnitShellMaterial(kappa=1.0).compute_total_energy(model, xy, pattern)
     torch.testing.assert_close(half, full / 4)
 
 
 def test_stretching_and_bending_terms_add_up_to_the_density():
     # flat network on a curved reference: no stretching, only bending
-    energy, model, pattern = KnitEnergy(), DisplacementMLP(pattern_dim=12), torch.ones(3, 4)
+    energy, model, pattern = KnitShellMaterial(), DisplacementMLP(pattern_dim=12), torch.ones(3, 4)
     xy = torch.rand(8, 2) * 3
     stretching, bending = energy.compute_energy_terms(model, xy, pattern)
     assert torch.all(stretching == 0) and torch.all(bending > 0)
@@ -130,7 +130,7 @@ def test_interpolate_pattern_cell_size():
 def test_interpolate_flag_only_changes_the_blend_near_cell_edges():
     pattern = torch.tensor([[-1.0, -1.0, 1.0, 1.0]])  # knit, knit, purl, purl
     xy = torch.tensor([[0.4, 0.5], [2.0, 0.5], [3.6, 0.5]])  # inside a block, on the knit/purl edge, inside a block
-    sharp = KnitEnergy(dx=1.0, dy=1.0).stitch_values(pattern, xy)
-    blended = KnitEnergy(dx=1.0, dy=1.0, interpolate=True).stitch_values(pattern, xy)
+    sharp = KnitShellMaterial(dx=1.0, dy=1.0).stitch_values(pattern, xy)
+    blended = KnitShellMaterial(dx=1.0, dy=1.0, interpolate=True).stitch_values(pattern, xy)
     torch.testing.assert_close(sharp, torch.tensor([-1.0, 1.0, 1.0]))
     torch.testing.assert_close(blended, torch.tensor([-1.0, 0.0, 1.0]))

@@ -4,7 +4,7 @@ import argparse
 import matplotlib.pyplot as plt
 import torch
 
-from neuralstitches.energy import KnitEnergy
+from neuralstitches.energy import KnitShellMaterial
 from neuralstitches.network import DisplacementMLP
 from neuralstitches.plotting import plot_energy_maps, plot_result
 
@@ -17,7 +17,7 @@ args = parser.parse_args()
 
 saved = torch.load(args.result, map_location="cpu")
 config = saved["config"]
-knit_energy = KnitEnergy(**config["material"])
+knit_energy = KnitShellMaterial(**config["material"])
 pattern = config["pattern"]
 model = DisplacementMLP(pattern_dim=config.get("pattern_dim", pattern.numel()), domain_size=knit_energy.domain_size(pattern))
 model.load_state_dict(saved["state_dict"])

@@ -2,7 +2,7 @@ import time
 
 import torch
 
-from .energy import KnitEnergy
+from .energy import KnitShellMaterial
 from .geometry import mean_unit_normal
 from .network import DisplacementMLP
 
@@ -58,7 +58,7 @@ def _lbfgs_epochs(model, knit_energy, xy, pattern, n_epochs, lr, log_name, epoch
 
 def train_lbfgs(
     pattern: torch.Tensor,
-    knit_energy: KnitEnergy,
+    knit_energy: KnitShellMaterial,
     n_epochs: int = 100,
     n_points: int = 2**11,
     lr: float = 1.0,
@@ -90,7 +90,7 @@ def train_lbfgs(
 
 def train_lbfgs_continuation(
     pattern: torch.Tensor,
-    knit_energy: KnitEnergy,
+    knit_energy: KnitShellMaterial,
     n_epochs: int = 100,
     n_steps: int = 10,
     n_points: int = 2**11,
@@ -164,7 +164,7 @@ def rigid_mode_penalty(
 
 def train_adam(
     pattern: torch.Tensor,
-    knit_energy: KnitEnergy,
+    knit_energy: KnitShellMaterial,
     n_steps: int = 3000,
     batch_size: int = 512,
     lr: float = 1e-3,

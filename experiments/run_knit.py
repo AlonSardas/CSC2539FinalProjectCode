@@ -6,7 +6,7 @@ from pathlib import Path
 
 import torch
 
-from neuralstitches.energy import KnitEnergy
+from neuralstitches.energy import KnitShellMaterial
 from neuralstitches.geometry import compute_fundamental_forms
 from neuralstitches.network import DisplacementMLP
 from neuralstitches.patterns import load_knit_pattern
@@ -79,7 +79,7 @@ def main(args):
     else:
         pattern = brick_pattern(args.size, args.size)
         tag = f"{args.size}x{args.size}"
-    knit_energy = KnitEnergy(kappa=args.kappa, derivatives=args.derivatives, interpolate=args.interpolate)
+    knit_energy = KnitShellMaterial(kappa=args.kappa, derivatives=args.derivatives, interpolate=args.interpolate)
     Lx, Ly = knit_energy.domain_size(pattern)
 
     print(f"pattern {tuple(pattern.shape)}, domain {Lx:.1f} x {Ly:.1f}, kappa {args.kappa}, optimizer {args.optimizer}", flush=True)

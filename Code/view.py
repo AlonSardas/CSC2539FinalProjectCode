@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .energy import KnitEnergy
+from .energy import KnitShellMaterial
 from .network import DisplacementMLP
 
 
@@ -62,7 +62,7 @@ def view_snapshots(results, labels=None, per_cell=4, png=None, snapshot=-1):
         if not saved["snapshots"]:
             sys.exit(f"no snapshots in {path}: run run_knit.py with --snapshot-every N or --continuation N")
         config = saved["config"]
-        knit_energy = KnitEnergy(**config["material"])
+        knit_energy = KnitShellMaterial(**config["material"])
         pattern = config["pattern"]
         Ny, Nx = pattern.shape
         Lx, Ly = knit_energy.domain_size(pattern)

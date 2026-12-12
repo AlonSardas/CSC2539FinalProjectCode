@@ -10,7 +10,7 @@ import numpy as np
 import pyvista as pv
 import torch
 
-from neuralstitches.energy import KnitEnergy
+from neuralstitches.energy import KnitShellMaterial
 from neuralstitches.network import DisplacementMLP
 
 torch.set_default_dtype(torch.float64)
@@ -24,7 +24,7 @@ args = parser.parse_args()
 def from_result(path):
     saved = torch.load(path, map_location="cpu")
     config = saved["config"]
-    ke = KnitEnergy(**config["material"])
+    ke = KnitShellMaterial(**config["material"])
     pattern = config["pattern"]
     Ny, Nx = pattern.shape
     Lx, Ly = ke.domain_size(pattern)
