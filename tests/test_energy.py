@@ -134,3 +134,26 @@ def test_interpolate_flag_only_changes_the_blend_near_cell_edges():
     blended = KnitShellMaterial(dx=1.0, dy=1.0, interpolate=True).stitch_values(pattern, xy)
     torch.testing.assert_close(sharp, torch.tensor([-1.0, 1.0, 1.0]))
     torch.testing.assert_close(blended, torch.tensor([-1.0, 0.0, 1.0]))
+
+
+def test_batched_energies_match_the_one_pattern_at_a_time_loop():
+    torch.manual_seed(0)
+    patterns = torch.rand(3, 4, 5, dtype=torch.float64) * 2 - 1
+    material = KnitShellMaterial(kappa=1.0)
+    model = DisplacementMLP(pattern_dim=20, domain_size=material.domain_size(Nx=5, Ny=4), zero_last_layer=False).double()
+    xy = torch.rand(40, 2, dtype=torch.float64) * torch.tensor(material.domain_size(Nx=5, Ny=4), dtype=torch.float64)
+
+    batched = material.compute_total_energies(model, xy, patterns)
+    loop = torch.stack([material.compute_total_energy(model, xy, p) for p in patterns])
+    assert batched.shape == (3,)
+    assert torch.allclose(batched, loop, rtol=1e-10)
+
+    # the gradients w.r.t. the network weights agree too
+    # (the last bias, a constant offset of the surface, has no gradient: the energy only sees derivatives)
+    params = list(model.parameters())
+    grads = torch.autograd.grad(batched.mean(), params, retain_graph=True, allow_unused=True)
+    loop_grads = torch.autograd.grad(loop.mean(), params, allow_unused=True)
+    for g, lg in zip(grads, loop_grads):
+        assert (g is None) == (lg is None)
+        if g is not None:
+            assert torch.allclose(g, lg, rtol=1e-8, atol=1e-12)

@@ -159,9 +159,12 @@ class KnitShellMaterial:
         """
         s = self.stitch_values(pattern, xy)
         a0 = torch.eye(2, dtype=xy.dtype, device=xy.device)
-        b0 = -self.kappa * torch.diag_embed(torch.stack([s, -s], dim=1))
         R = model.surface(pattern)
-        return compute_thin_shell_energy_terms(R, xy, a0, b0, self.h, self.nu, self.young, self.forms)
+        return compute_thin_shell_energy_terms(R, xy, a0, self.preferred_form(s), self.h, self.nu, self.young, self.forms)
+
+    def preferred_form(self, s: torch.Tensor) -> torch.Tensor:
+        """The preferred second fundamental form b0 = -kappa * diag(s, -s) for stitch values s (N,): (N, 2, 2)."""
+        return -self.kappa * torch.diag_embed(torch.stack([s, -s], dim=1))
 
     def compute_energy_density(
         self, model, xy: torch.Tensor, pattern: torch.Tensor
@@ -180,3 +183,28 @@ class KnitShellMaterial:
         # true: area_param * mean(density * sqrt(det a0)); a0 = I gives sqrt(det a0) = 1,
         # so it is just Lx * Ly * mean(density)
         return Lx * Ly * density.mean()
+
+    def compute_total_energies(self, model, xy: torch.Tensor, patterns: torch.Tensor) -> torch.Tensor:
+        """The total energy of each of several patterns at the same points xy, in one pass.
+
+        patterns: (B, Ny, Nx) stitch grids. xy: (n, 2) points shared by all patterns.
+        Each (point, pattern) pair is one row of a single (B * n)-row evaluation, so this is the
+        same as calling compute_total_energy for each pattern (with the same points), but with
+        one forward and backward pass. Returns (B,) energies.
+        """
+        B, Ny, Nx = patterns.shape
+        n = xy.shape[0]
+        s = torch.stack([self.stitch_values(pattern, xy) for pattern in patterns]).reshape(-1)  # (B * n,)
+        xy_all = xy.detach().repeat(B, 1)  # block b holds the points of pattern b
+        patterns_all = patterns.flatten(1).repeat_interleave(n, dim=0)  # (B * n, Ny * Nx), the same order
+
+        def R(points: torch.Tensor) -> torch.Tensor:
+            return torch.cat([points, torch.zeros_like(points[:, :1])], dim=1) + model(points, patterns_all)
+
+        a0 = torch.eye(2, dtype=xy.dtype, device=xy.device)
+        stretching, bending = compute_thin_shell_energy_terms(
+            R, xy_all, a0, self.preferred_form(s), self.h, self.nu, self.young, self.forms
+        )
+        Lx, Ly = self.domain_size(Nx=Nx, Ny=Ny)
+        return Lx * Ly * (stretching + bending).reshape(B, n).mean(dim=1)
+
