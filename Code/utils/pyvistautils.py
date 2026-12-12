@@ -12,8 +12,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .energy import KnitShellMaterial
-from .network import DisplacementMLP
+from ..energy import KnitShellMaterial
+from ..network import DisplacementMLP
 
 
 def view_snapshots(results, labels=None, per_cell=4, png=None, snapshot=-1, columns=3):

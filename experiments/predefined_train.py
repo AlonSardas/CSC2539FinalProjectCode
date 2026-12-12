@@ -21,7 +21,8 @@ from pathlib import Path
 import torch
 
 from neuralstitches.energy import KnitShellMaterial
-from neuralstitches.experiment_tools import Tee, cpu_state, summarize
+from neuralstitches.experiment_tools import cpu_state, summarize
+from neuralstitches.utils.ioutils import Tee
 from neuralstitches.patterns import load_knit_pattern
 from neuralstitches.predefined_patterns import train_on_predefined_patterns
 from neuralstitches.train import sample_points

@@ -11,22 +11,6 @@ def cpu_state(state_dict):
     return {k: v.detach().cpu() for k, v in state_dict.items()}
 
 
-class Tee:
-    """Write to the terminal and to the log file."""
-
-    def __init__(self, *streams):
-        self.streams = streams
-
-    def write(self, text):
-        for stream in self.streams:
-            stream.write(text)
-            stream.flush()
-
-    def flush(self):
-        for stream in self.streams:
-            stream.flush()
-
-
 def summarize(model, knit_energy, pattern, history, final_energy):
     """Scalar diagnostics of the final configuration, on a 32 x 32 grid of points."""
     Lx, Ly = knit_energy.domain_size(Nx=pattern.shape[1], Ny=pattern.shape[0])

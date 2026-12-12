@@ -22,7 +22,8 @@ from pathlib import Path
 import torch
 
 from neuralstitches.energy import KnitShellMaterial
-from neuralstitches.experiment_tools import Tee, cpu_state
+from neuralstitches.experiment_tools import cpu_state
+from neuralstitches.utils.ioutils import Tee
 from neuralstitches.network import DisplacementMLP
 from neuralstitches.pattern_fields import sample_field_patterns
 from neuralstitches.random_patterns import evaluate_energies

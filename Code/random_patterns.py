@@ -5,7 +5,7 @@ import torch
 from .energy import KnitShellMaterial
 from .network import DisplacementMLP
 from .pattern_fields import sample_field_pattern
-from .train import _log
+from .utils.ioutils import log_progress
 
 
 def train_on_random_patterns(
@@ -60,7 +60,7 @@ def train_on_random_patterns(
         optimizer.step()
         history.append(loss.item())
         if (step + 1) % log_every == 0 or step + 1 == n_steps:
-            _log("step", step + 1, n_steps, history[-1], start)
+            log_progress("step", step + 1, n_steps, history[-1], start)
         if on_snapshot and snapshot_every and (step + 1) % snapshot_every == 0:
             on_snapshot(step + 1, model, history)
     return model, history

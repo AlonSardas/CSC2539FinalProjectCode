@@ -20,7 +20,8 @@ from pathlib import Path
 import torch
 
 from neuralstitches.energy import KnitShellMaterial
-from neuralstitches.experiment_tools import Tee, cpu_state
+from neuralstitches.experiment_tools import cpu_state
+from neuralstitches.utils.ioutils import Tee
 from neuralstitches.random_patterns import train_on_random_patterns
 
 

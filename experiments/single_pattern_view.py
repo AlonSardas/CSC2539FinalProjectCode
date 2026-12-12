@@ -1,11 +1,11 @@
 """Step through the training snapshots of single_pattern_train.py results with a slider (or the left/right keys).
 
 python experiments/single_pattern_view.py <result.pt> [<result2.pt> ...] [--labels A B] [--columns N] [--png out.png [--snapshot K]]
-Several results are shown side by side (or in a grid) with the same camera, see neuralstitches.view.
+Several results are shown side by side (or in a grid) with the same camera, see neuralstitches.utils.pyvistautils.
 """
 import argparse
 
-from neuralstitches.view import view_snapshots
+from neuralstitches.utils.pyvistautils import view_snapshots
 
 parser = argparse.ArgumentParser()
 parser.add_argument("results", nargs="+", help=".pt files written by single_pattern_train.py with snapshots")

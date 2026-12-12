@@ -11,7 +11,7 @@ from pathlib import Path
 
 import torch
 
-from neuralstitches.view import view_snapshots
+from neuralstitches.utils.pyvistautils import view_snapshots
 
 
 def assemble(run_dir: Path, name: str) -> Path:

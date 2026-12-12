@@ -5,6 +5,7 @@ import torch
 from .energy import KnitShellMaterial
 from .geometry import mean_unit_normal
 from .network import DisplacementMLP
+from .utils.ioutils import log_progress
 
 
 def sample_points(n: int, lo=(0.0, 0.0), hi=(1.0, 1.0), seed: int = 0) -> torch.Tensor:
@@ -16,11 +17,6 @@ def sample_points(n: int, lo=(0.0, 0.0), hi=(1.0, 1.0), seed: int = 0) -> torch.
     hi = torch.tensor(hi)
     return lo + u * (hi - lo)
 
-
-def _log(name: str, i: int, n: int, energy: float, start: float) -> None:
-    elapsed = time.perf_counter() - start
-    eta = elapsed / i * (n - i)
-    print(f"{name} {i}/{n}  energy {energy:.6g}  elapsed {elapsed:.0f}s  eta {eta:.0f}s", flush=True)
 
 
 def _lbfgs_epochs(model, knit_energy, xy, pattern, n_epochs, lr, log_name, epoch_offset=0, total_epochs=None, start=None, log_every=1, snapshot_every=0, snapshots=None):
@@ -50,7 +46,7 @@ def _lbfgs_epochs(model, knit_energy, xy, pattern, n_epochs, lr, log_name, epoch
         history.append(optimizer.step(closure).item())
         done = epoch_offset + epoch + 1
         if done % log_every == 0 or done == total_epochs:
-            _log(log_name, done, total_epochs, history[-1], start)
+            log_progress(log_name, done, total_epochs, history[-1], start)
         if snapshot_every and done % snapshot_every == 0:
             snapshots.append({"epoch": done, "state_dict": {k: v.clone() for k, v in model.state_dict().items()}})
     return history
@@ -225,7 +221,7 @@ def train_single_pattern(
         optimizer.step()
         history.append(loss.item())
         if (step + 1) % log_every == 0 or step + 1 == total_steps:
-            _log("step" + (f" (kappa {knit_energy.kappa:.2f})" if ramp else ""), step + 1, total_steps, history[-1], start)
+            log_progress("step" + (f" (kappa {knit_energy.kappa:.2f})" if ramp else ""), step + 1, total_steps, history[-1], start)
         if snapshots is not None:
             if ramp and (step + 1 == total_steps or (step + 1) % stage_steps == 0 and stage < stages - 1):
                 snapshot(step + 1, stage)
