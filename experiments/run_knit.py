@@ -84,21 +84,21 @@ def main(args):
 
     print(f"pattern {tuple(pattern.shape)}, domain {Lx:.1f} x {Ly:.1f}, kappa {args.kappa}, optimizer {args.optimizer}", flush=True)
     kappas, steps, snapshots = None, None, None
-    torch.manual_seed(0)
+    torch.manual_seed(args.seed)
     model0 = DisplacementMLP(pattern_dim=0 if args.xy_only else pattern.numel(), domain_size=(Lx, Ly), zero_last_layer=False)
     if args.optimizer == "adam":
         lr = args.lr or 1e-3
         snapshots = [] if args.continuation or args.snapshot_every else None
         model, history = train_adam(
             pattern, knit_energy, n_steps=args.steps, batch_size=args.batch, lr=lr, zero_last_layer=False, model=model0,
-            ramp=args.continuation, settle_steps=args.settle_epochs, snapshots=snapshots, snapshot_every=args.snapshot_every,
+            ramp=args.continuation, settle_steps=args.settle_epochs, snapshots=snapshots, snapshot_every=args.snapshot_every, seed=args.seed,
         )
         x_label = "step"
     elif args.continuation:
         lr = args.lr or 1.0
         model, history, kappas, steps = train_lbfgs_continuation(
             pattern, knit_energy, n_epochs=args.epochs, n_steps=args.continuation, n_points=args.points, lr=lr, zero_last_layer=False,
-            settle_epochs=args.settle_epochs
+            settle_epochs=args.settle_epochs, seed=args.seed
         )
         x_label = "epoch"
     else:
@@ -106,7 +106,7 @@ def main(args):
         snapshots = [] if args.snapshot_every else None
         model, history = train_lbfgs(
             pattern, knit_energy, n_epochs=args.epochs, n_points=args.points, lr=lr, zero_last_layer=False, model=model0,
-            snapshot_every=args.snapshot_every, snapshots=snapshots,
+            snapshot_every=args.snapshot_every, snapshots=snapshots, seed=args.seed,
         )
         x_label = "epoch"
 
@@ -132,7 +132,7 @@ def main(args):
     print("computing diagnostics", flush=True)
 
     run = f"steps{args.steps}_batch{args.batch}" if args.optimizer == "adam" else f"epochs{args.epochs}_points{args.points}"
-    deriv = ("_xyonly" if args.xy_only else "") + ("_interp" if args.interpolate else "") + ("_float32" if args.dtype == "float32" else "") + (f"_snap{args.snapshot_every}" if args.snapshot_every else "") + ("" if args.derivatives == "autograd" else "_fd") + (f"_cont{args.continuation}" if args.continuation else "")
+    deriv = ("_xyonly" if args.xy_only else "") + ("_interp" if args.interpolate else "") + ("_float32" if args.dtype == "float32" else "") + (f"_snap{args.snapshot_every}" if args.snapshot_every else "") + (f"_seed{args.seed}" if args.seed else "") + ("" if args.derivatives == "autograd" else "_fd") + (f"_cont{args.continuation}" if args.continuation else "")
     name = f"knit_{tag}_kappa{args.kappa:g}_{args.optimizer}_{run}_lr{lr:g}{deriv}"
     results_dir = Path(os.environ.get("KNIT_RESULTS", "../Results/Tests"))
     result_path = results_dir / f"{name}.pt"
@@ -166,6 +166,7 @@ if __name__ == "__main__":
     parser.add_argument("--snapshot-every", type=int, default=0, help="save the network (and its energy) every this many epochs (lbfgs) or steps (adam)")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu", help="cpu or cuda (default: cuda if available)")
     parser.add_argument("--dtype", choices=["float64", "float32"], default="float64")
+    parser.add_argument("--seed", type=int, default=0, help="random seed of the network initialization and the Sobol points")
     parser.add_argument("--xy-only", action="store_true", help="network takes only (x, y), not the pattern")
     parser.add_argument("--epochs", type=int, default=100, help="lbfgs")
     parser.add_argument("--points", type=int, default=2**11, help="lbfgs: fixed collocation points")

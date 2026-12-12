@@ -2,7 +2,7 @@
 
 python experiments/view_snapshots.py <result.pt> [<result2.pt> ...] [--labels A B] [--png out.png [--snapshot K]]
 With several results they are shown side by side with the same camera; the slider follows the first
-result and the others show the snapshot of the nearest epoch. Each surface is rigidly aligned to the flat
+result and the others show the snapshot at the same relative position in their run. Each surface is rigidly aligned to the flat
 sheet (translation and rotation only, which change neither the shape nor the energy).
 """
 import argparse
@@ -80,9 +80,9 @@ plotter.link_views()
 
 
 def show(value):
-    reference = panels[0][0][int(round(value))]["epoch"]
+    fraction = int(round(value)) / max(len(panels[0][0]) - 1, 1)
     for k, ((snaps, poses, _, _), mesh) in enumerate(zip(panels, meshes)):
-        index = int(np.argmin([abs(s["epoch"] - reference) for s in snaps]))  # the snapshot nearest in epoch
+        index = int(round(fraction * (len(snaps) - 1)))  # the snapshot at the same relative position in the run
         snap, kappa = snaps[index], snaps[index].get("kappa")
         plotter.subplot(0, k)
         mesh.points = poses[index]
