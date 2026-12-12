@@ -4,7 +4,7 @@
   python experiments/pattern_fields_view.py --soft-fraction 0.5     one grid, that fraction of the patterns smooth
   python experiments/pattern_fields_view.py --soft-fraction 0       one grid, exactly knit / purl
 
-Red is knit (+1), blue is purl (-1), white is 0; the title is the fraction of knit cells.
+Red is knit (+1), blue is purl (-1), white is 0. The window shows only the patterns.
 """
 import argparse
 
@@ -25,20 +25,18 @@ if args.soft_fraction is None:  # hard row above smooth row
     n = args.n or 5
     patterns = list(sample_field_patterns(n, Ny=args.size, Nx=args.size, seed=args.seed, soft_fraction=0.0)) \
         + list(sample_field_patterns(n, Ny=args.size, Nx=args.size, seed=args.seed + 1, soft_fraction=1.0))
-    columns, title = n, f"top: hard threshold, bottom: smooth fields (seed {args.seed})"
+    columns = n
 else:
     n = args.n or 12
     patterns = list(sample_field_patterns(n, Ny=args.size, Nx=args.size, seed=args.seed, soft_fraction=args.soft_fraction))
-    columns, title = min(args.columns, n), f"random field patterns, soft fraction {args.soft_fraction:g}, seed {args.seed}"
+    columns = min(args.columns, n)
 rows = -(-len(patterns) // columns)
-fig, axes = plt.subplots(rows, columns, figsize=(2.2 * columns, 2.4 * rows), squeeze=False)
+fig, axes = plt.subplots(rows, columns, figsize=(2.2 * columns, 2.2 * rows), squeeze=False)
 for ax in axes.flat:
     ax.axis("off")
 for ax, pattern in zip(axes.flat, patterns):
-    image = ax.imshow(pattern, origin="lower", cmap="coolwarm", vmin=-1, vmax=1)  # row 0 is y = 0, as in the surface plots
-    ax.set_title(f"knit {(pattern > 0).float().mean():.2f}   in between {((pattern.abs() < 0.9).float().mean()):.2f}", fontsize=8)
-fig.colorbar(image, ax=axes, shrink=0.6, label="stitch value s")
-fig.suptitle(title)
+    ax.imshow(pattern, origin="lower", cmap="coolwarm", vmin=-1, vmax=1)  # row 0 is y = 0, as in the surface plots
+fig.tight_layout()
 if args.png:
     fig.savefig(args.png, dpi=120)
     print("saved", args.png)
