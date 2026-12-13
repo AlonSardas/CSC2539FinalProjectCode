@@ -34,22 +34,28 @@ class DeformSession:
         self._drag: dict[int, np.ndarray] | None = None  # vertex -> its target when the drag began
         self._next_group = 0
         self._factored: tuple | None = None
+        self.listeners: list = []  # functions f(event, vertices), called after the positions changed (see tracking.py)
         self.anchor_vertices = mesh.anchor_vertices(anchors)
         if len(self.anchor_vertices):
             self.set_anchors(True)
 
+    def _notify(self, event: str, vertices=()) -> None:
+        for listener in self.listeners:
+            listener(event, [int(v) for v in vertices])
+
     def set_bending(self, bending: float) -> None:
         """Change the bending stiffness of the surface (0: plain ARAP, creases are free) and deform again."""
         self.arap.set_bending(bending)
-        self._factored = tuple(sorted(self.handles)) if self.handles else None
+        self._factored = None  # the handles may have changed since the last solve: factor again for the current ones
         self._solve(self.relax_iterations)
+        self._notify("bending")
 
     @property
     def has_anchors(self) -> bool:
         """Whether every default anchor is a handle (dragged or not)."""
         return len(self.anchor_vertices) > 0 and all(int(v) in self.handles for v in self.anchor_vertices)
 
-    def set_anchors(self, on: bool) -> None:
+    def set_anchors(self, on: bool, notify: bool = True) -> None:
         """Pin the default anchors where they are (those that are not handles yet), or remove all of them."""
         self._drag = None
         for vertex in map(int, self.anchor_vertices):
@@ -59,6 +65,8 @@ class DeformSession:
                 del self.handles[vertex]
         self._factored = None
         self._solve(self.relax_iterations)
+        if notify:
+            self._notify("anchors", self.anchor_vertices)
 
     def reset(self) -> None:
         """Back to the rest shape, with only the default anchors as handles."""
@@ -67,7 +75,8 @@ class DeformSession:
         self.positions = self.mesh.vertices.copy()
         self._factored = None
         if len(self.anchor_vertices):
-            self.set_anchors(True)
+            self.set_anchors(True, notify=False)
+        self._notify("reset")
 
     def align(self) -> None:
         """Move the whole surface, rigidly, into the frame of the rest sheet: the same centre, the best-fitting orientation.
@@ -79,6 +88,7 @@ class DeformSession:
         for handle in self.handles.values():
             handle.target = handle.target @ rotation.T + shift
         self._drag = None
+        self._notify("align")
 
     def begin_drag(self, vertex: int) -> bool:
         """Start dragging a vertex (and its group). A pinned handle can be dragged too: it becomes an ordinary handle."""
@@ -97,6 +107,7 @@ class DeformSession:
         for vertex, start in self._drag.items():
             self.handles[vertex].target = start + np.asarray(delta, dtype=float)
         self._solve()
+        self._notify("drag", self._drag)
 
     def end_drag(self) -> None:
         self._drag = None
@@ -108,6 +119,7 @@ class DeformSession:
         else:
             self.handles[vertex] = Handle(self.positions[vertex].copy(), pinned=True)
             self._solve()
+            self._notify("pin", [vertex])
 
     def select_group(self, vertices) -> bool:
         """Combine the handles among the given vertices into one group, which moves together; the vertices without a handle are ignored.
@@ -140,6 +152,7 @@ class DeformSession:
             del self.handles[v]
         self._drag = None
         self._solve(self.relax_iterations)
+        self._notify("remove", [vertex])
 
     def _solve(self, iterations: int | None = None) -> None:
         if not self.handles:

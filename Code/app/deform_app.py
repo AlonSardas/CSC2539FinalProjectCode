@@ -7,6 +7,7 @@ import signal
 
 from neuralstitches.app.mesh import grid_mesh
 from neuralstitches.app.session import DeformSession
+from neuralstitches.app.tracking import DeformationTracker, describe
 from neuralstitches.energy import KnitShellMaterial
 
 
@@ -19,11 +20,18 @@ def main(argv=None) -> None:
     parser.add_argument("--bending", type=float, default=1.0, help="bending stiffness (0: plain ARAP, sharp creases are free); also a slider in the window")
     parser.add_argument("--anchors", type=int, default=5, help="pinned handles per outer edge at the start (default 5, 0: none); they can all be moved or removed")
     parser.add_argument("--iterations", type=int, default=2, help="ARAP iterations per mouse move")
+    parser.add_argument("--print-deformation", choices=["off", "summary", "full"], default="summary",
+                        help="print the displacement field u (new positions minus the previous ones) after every change: a summary line, or also the whole field")
     parser.add_argument("--png", default=None, help="write a screenshot of the sheet and exit (no window)")
     args = parser.parse_args(argv)
 
     mesh = grid_mesh(tuple(args.stitches), tuple(args.stitch_size), args.refine)
     session = DeformSession(mesh, iterations=args.iterations, bending=args.bending, anchors=args.anchors)
+    tracker = DeformationTracker(session)
+    if args.print_deformation != "off":
+        tracker.listeners.append(lambda deformation: print(describe(deformation, mesh.vertices), flush=True))
+    if args.print_deformation == "full":
+        tracker.listeners.append(lambda deformation: print(deformation.u, flush=True))
     if args.png:
         import pyvista as pv
 

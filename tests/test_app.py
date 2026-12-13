@@ -264,3 +264,12 @@ def test_mesh_boundary_is_the_four_outer_edges():
     x, y = mesh.vertices[mesh.boundary, 0], mesh.vertices[mesh.boundary, 1]
     on_edge = np.isclose(x, 0) | np.isclose(x, 2 * 1.4) | np.isclose(y, 0) | np.isclose(y, 3 * 1.2)
     assert on_edge.all()
+
+
+def test_changing_the_bending_right_after_a_click_that_made_a_handle_does_not_crash():
+    mesh = grid_mesh(stitches=(3, 3), refine=2)
+    session = DeformSession(mesh, anchors=3)
+    session.begin_drag(len(mesh.vertices) // 2)  # a click: a new handle, no solve yet
+    session.end_drag()
+    session.set_bending(7.0)  # used to fail: the system was factored for one handle fewer
+    assert len(session.handles) == len(mesh.anchor_vertices(3)) + 1
