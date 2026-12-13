@@ -12,6 +12,7 @@ class PatternView(QtWidgets.QWidget):
     """
 
     KNIT_PURL = ("+1  knit", "0", "-1  purl")
+    cell_picked = QtCore.Signal(int, int)  # (row, column) of the cell under the mouse while the left button is down; only if paintable
 
     def __init__(self, pattern: np.ndarray, stitch_size: tuple[float, float] = (1.4, 1.2), value_range: tuple[float, float] = (-1.0, 1.0),
                  tick_labels: tuple[str, str, str] = KNIT_PURL, parent=None):
@@ -20,6 +21,7 @@ class PatternView(QtWidgets.QWidget):
         self.stitch_size, self.value_range, self.tick_labels = stitch_size, value_range, tick_labels
         self.marks: np.ndarray | None = None  # (Ny, Nx) bool: the cells that get a black X
         self.outside_colors: tuple[str, str] | None = None  # colours of the values above the range and below it, instead of the end colours
+        self.paintable = False  # True: left-click and drag over the cells emit cell_picked
         self.setMinimumSize(260, 200)
 
     def set_pattern(self, pattern: np.ndarray, value_range: tuple[float, float] | None = None, tick_labels: tuple[str, str, str] | None = None,
@@ -48,6 +50,28 @@ class PatternView(QtWidgets.QWidget):
         area = QtCore.QRectF(14, 14, self.width() - 100, self.height() - 28)
         scale = min(area.width() / width, area.height() / height)
         return QtCore.QRectF(area.left(), area.top(), width * scale, height * scale)
+
+    def cell_at(self, x: float, y: float) -> tuple[int, int] | None:
+        """(row, column) of the cell at the widget position (x, y), None outside the grid; row 0 is at the bottom."""
+        Ny, Nx = self.pattern.shape
+        grid = self._grid_rect()
+        if not grid.contains(QtCore.QPointF(x, y)):
+            return None
+        column = min(int((x - grid.left()) / grid.width() * Nx), Nx - 1)
+        row = min(int((grid.bottom() - y) / grid.height() * Ny), Ny - 1)
+        return row, column
+
+    def _pick(self, event) -> None:
+        if self.paintable and event.buttons() & QtCore.Qt.LeftButton:
+            cell = self.cell_at(event.pos().x(), event.pos().y())
+            if cell is not None:
+                self.cell_picked.emit(*cell)
+
+    def mousePressEvent(self, event) -> None:
+        self._pick(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        self._pick(event)
 
     def paintEvent(self, _event) -> None:
         painter = QtGui.QPainter(self)

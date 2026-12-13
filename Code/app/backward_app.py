@@ -1,6 +1,6 @@
-"""The deformation app: a flat knit sheet in a window that you deform with the mouse (ARAP).
+"""The backward app: from a surface to a pattern. A flat knit sheet in a window that you deform with the mouse (ARAP).
 
-  python -m neuralstitches.app.deform_app [--run RUN_FOLDER] [--snapshot STEP] [--flat] [--refine 2] [--bending 1] [--anchors 5]
+  python -m neuralstitches.app.backward_app [--run RUN_FOLDER] [--snapshot STEP] [--flat] [--refine 2] [--bending 1] [--anchors 5]
 
 The window shows the stitch pattern (all 0, a flat pattern) on the left and, on the right, the surface that the network of the run
 predicts for it, on a mesh of the sheet. The network is the 4096-point run with the decaying learning rate (the default run, see
@@ -17,14 +17,12 @@ from pathlib import Path
 import numpy as np
 
 from neuralstitches.app.backprop import PatternUpdate, describe_update
+from neuralstitches.app.common import DEFAULT_RUN, check_options
 from neuralstitches.app.mesh import grid_mesh
 from neuralstitches.app.network_surface import load_network, predicted_positions
 from neuralstitches.app.session import DeformSession
 from neuralstitches.app.tracking import DeformationTracker, describe
 from neuralstitches.energy import KnitShellMaterial
-
-# the network the app starts from: 20,000 steps, 4096 points per pattern, decaying learning rate (6.1% mean gap to the benchmark)
-DEFAULT_RUN = Path(__file__).resolve().parents[3] / "Results" / "Runs" / "2026_12_12_20_49_46"
 
 
 def main(argv=None) -> None:
@@ -81,14 +79,13 @@ def main(argv=None) -> None:
 
     from qtpy import QtWidgets
 
-    from neuralstitches.app.main_window import MainWindow
+    from neuralstitches.app.backward_window import BackwardWindow
 
     faulthandler.enable()  # a crash in C code prints the Python traceback
     # PyQt5 aborts the whole program when an exception escapes from an event handler, without a word: print it and go on
     sys.excepthook = lambda kind, value, trace: traceback.print_exception(kind, value, trace)
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    check_options = ["--run", args.run, "--stitch-size", *map(str, args.stitch_size)] + ([] if args.snapshot is None else ["--snapshot", str(args.snapshot)])
-    window = MainWindow(session, pattern, tuple(args.stitch_size), update, check_options)
+    window = BackwardWindow(session, pattern, tuple(args.stitch_size), update, check_options(args.run, args.stitch_size, args.snapshot))
     window.show()
     signal.signal(signal.SIGINT, signal.SIG_DFL)  # Ctrl-C ends the process at once: Qt's event loop does not run Python's handler
     app.exec()

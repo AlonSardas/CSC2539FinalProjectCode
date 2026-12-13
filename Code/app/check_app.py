@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from neuralstitches.app.deform_app import DEFAULT_RUN
+from neuralstitches.app.common import DEFAULT_RUN
 from neuralstitches.app.mesh import grid_mesh
 from neuralstitches.app.network_surface import load_network, predicted_positions
 from neuralstitches.energy import KnitShellMaterial

@@ -1,35 +1,17 @@
 from pyvistaqt import QtInteractor
 from qtpy import QtCore, QtGui, QtWidgets
 
-import subprocess
-import sys
-import tempfile
-from pathlib import Path
-
 import numpy as np
 
 from neuralstitches.app.backprop import PatternUpdate
+from neuralstitches.app.common import ABOVE, BELOW, STYLE, start_check_window
 from neuralstitches.app.pattern_view import PatternView
 from neuralstitches.app.prediction_view import PredictionView, link_renders
 from neuralstitches.app.session import DeformSession
 from neuralstitches.app.view import SurfaceView
 
-ABOVE, BELOW = "#ff9f1c", "#8e44ad"  # the colours of the stitch values above +1 and below -1
-
-STYLE = """
-QToolBar { spacing: 8px; padding: 8px; background: #f3f6fa; border-bottom: 1px solid #d5dde8; }
-QToolButton { padding: 5px 11px; border: 1px solid #1b2a41; border-radius: 7px; background: #ffffff; color: #1b2a41; font-weight: 600; }
-QToolButton:hover { background: #e3ebf5; }
-QToolButton:pressed, QToolButton:checked { background: #1b2a41; color: #ffffff; }
-QLabel { color: #1b2a41; font-weight: 600; }
-QSlider::groove:horizontal { height: 6px; background: #c9d3e0; border-radius: 3px; }
-QSlider::sub-page:horizontal { background: #1b2a41; border-radius: 3px; }
-QSlider::handle:horizontal { background: #1b2a41; width: 16px; margin: -6px 0; border-radius: 8px; }
-QStatusBar { background: #f3f6fa; color: #1b2a41; }
-"""
-
 HELP_HTML = """
-<h3>Deformation app</h3>
+<h3>Backward app: from your surface to a pattern</h3>
 <table cellpadding="4">
 <tr><td colspan="2"><b>Mouse</b></td></tr>
 <tr><td>drag a vertex</td><td>move it; it stays a handle (orange). The blue anchors can be dragged too.</td></tr>
@@ -52,13 +34,13 @@ HELP_HTML = """
 """
 
 
-class MainWindow(QtWidgets.QMainWindow):
-    """The Qt window of the deformation app: the 3D view in the middle, the buttons and the bending slider in a toolbar at the top right."""
+class BackwardWindow(QtWidgets.QMainWindow):
+    """The Qt window of the backward app: the 3D view in the middle, the buttons and the bending slider in a toolbar at the top right."""
 
     def __init__(self, session: DeformSession, pattern: np.ndarray, stitch_size: tuple[float, float] = (1.4, 1.2), update: PatternUpdate | None = None, check_options: list[str] | None = None):
         super().__init__()
         self.check_options = check_options or []  # passed on to check_app (which network, which stitch size)
-        self.setWindowTitle("Deformation app")
+        self.setWindowTitle("Backward app: deform the surface, get the pattern")
         self.resize(1495, 1035)
         self.setStyleSheet(STYLE)
         self.plotter = QtInteractor(self)
@@ -199,9 +181,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.gradient_view is None:
             self.statusBar().showMessage("no network: there is no suggested pattern to check")
             return
-        path = Path(tempfile.mkdtemp(prefix="suggested_pattern_")) / "pattern.npy"
-        np.save(path, self.update.suggested)
-        subprocess.Popen([sys.executable, "-m", "neuralstitches.app.check_app", str(path), *self.check_options])
+        path = start_check_window(self.update.suggested, self.check_options)
         self.statusBar().showMessage(f"started the optimization for the suggested pattern in a new window ({path})")
 
     def _toggle_help(self) -> None:

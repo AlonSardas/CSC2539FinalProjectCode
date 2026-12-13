@@ -49,13 +49,23 @@ finite-difference derivatives (`--derivatives finite_difference`) need float64. 
 tensors, so copy the `.pt` and `.json` files to a machine with a display and view them there.
 Run the tests with `uv run pytest`.
 
-## Deformation app
+## Forward app (pattern to surface)
+
+The other direction: paint the 10 x 10 stitch pattern and see the surface the network predicts for it.
+
+```bash
+python -m neuralstitches.app.forward_app          # --run RUN_FOLDER (default: the 4096-point decay run), --refine N
+```
+
+On the left, choose what to paint with: **Knit** (+1), **Purl** (-1) or **Value k** (any number from -10 to 10; keys `K`, `P`, `N`), then click or drag over the cells. On the right is the network's surface, which you can turn with the mouse. **Clear** sets the pattern flat, **Fill all** paints every cell with the current value, and **Check with optimization** (`C`) relaxes the thin-shell energy from a flat sheet for the same pattern in a window of its own, next to the network's prediction. The network was trained on values from -1 to +1, so cells outside that range are marked with an X. It shares the heatmap, the 3D view, the network loading and the check button with the backward app (`neuralstitches.app.common`).
+
+## Backward app (surface to pattern)
 
 A flat 10 x 10 stitch sheet (every stitch meshed 2 x 2, `--refine 5` for 5 x 5) that you deform with the mouse; the surface follows by as-rigid-as-possible (ARAP) deformation with a bending term (default stiffness 1), so it does not crease sharply. The window is a Qt window around a pyvista 3D view.
 Open it from any folder with the venv active:
 
 ```bash
-python -m neuralstitches.app.deform_app            # --run RUN_FOLDER (default: the 4096-point decay run), --flat, --refine N, --bending B, --anchors N
+python -m neuralstitches.app.backward_app            # --run RUN_FOLDER (default: the 4096-point decay run), --flat, --refine N, --bending B, --anchors N
 ```
 
 The sheet starts held by 5 blue anchors on each outer edge (16 in all, which also removes the rigid motions of the sheet); `--anchors 0` starts without. Anchors are ordinary handles: drag them, remove them, add more. The buttons are in the toolbar at the top right; the **Help** button lists all the controls: drag a vertex to move it (it stays a handle, an orange marker), shift+drag pushes or pulls along the view, ctrl+click adds an anchor, right-click or `X` removes a handle, `S` then drag a box groups vertices, **Anchors** (key `L`) puts the default anchors back or removes them, **Align** (`A`) moves the whole shape rigidly back into the frame of the rest sheet, **Reset view** (`V`), **Reset shape** (`R`), **Group handles** (`S`, then drag a box around the handles to move together), and a slider sets the bending stiffness (0 is plain ARAP, where creases are free).
