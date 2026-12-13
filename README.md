@@ -11,7 +11,7 @@ uv sync --extra laptop    # CPU PyTorch
 uv sync --extra cluster   # GPU PyTorch (CUDA 12.6 build)
 ```
 
-Add `--extra view` for the 3D viewers (pyvista). uv installs Python 3.14 if it is missing.
+uv installs Python 3.14 if it is missing. The 3D viewers and the deformation app (pyvista) are part of the normal install.
 
 ## Running
 
@@ -48,3 +48,14 @@ Use `--dtype float32` on consumer-class GPUs (float64 is about 32 times slower t
 finite-difference derivatives (`--derivatives finite_difference`) need float64. Saved results always hold CPU
 tensors, so copy the `.pt` and `.json` files to a machine with a display and view them there.
 Run the tests with `uv run pytest`.
+
+## Deformation app
+
+A flat 10 x 10 stitch sheet (every stitch meshed 5 x 5) that you deform with the mouse; the surface follows by as-rigid-as-possible (ARAP) deformation.
+Open it from any folder with the venv active:
+
+```bash
+python -m neuralstitches.app.deform_app            # --stitches NX NY, --stitch-size DX DY, --refine N to change the sheet
+```
+
+Drag a vertex to move it (it stays a handle where you let go), shift+drag pushes or pulls along the view, ctrl+click pins a vertex, right-click a handle removes it, `S` then drag a box groups the vertices inside so they move together, `R` resets, `C` clears the handles. Dragging the background rotates the camera.

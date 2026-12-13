@@ -1,0 +1,125 @@
+import numpy as np
+import pytest
+
+from neuralstitches.app.arap import Arap
+from neuralstitches.app.mesh import grid_mesh
+from neuralstitches.app.session import DeformSession
+
+
+def rotation_z(angle):
+    c, s = np.cos(angle), np.sin(angle)
+    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+
+
+def test_grid_mesh_counts_orientation_and_stitch_lines():
+    mesh = grid_mesh(stitches=(3, 2), stitch_size=(1.4, 1.2), refine=5)
+    assert mesh.vertices.shape == ((15 + 1) * (10 + 1), 3)
+    assert len(mesh.faces) == 2 * 15 * 10
+    assert np.allclose(mesh.vertices.max(0), [3 * 1.4, 2 * 1.2, 0])
+    corners = mesh.vertices[mesh.faces]
+    assert (np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])[:, 2] > 0).all()  # all face up
+    # the stitch lines: 4 vertical lines of 10 edges and 3 horizontal lines of 15 edges
+    assert len(mesh.stitch_lines) == 4 * 10 + 3 * 15
+    assert np.allclose(np.unique(np.diff(mesh.vertices[mesh.stitch_lines], axis=1).round(9)[:, 0, :2].sum(1)), [0.24, 0.28])
+
+
+def test_a_rigid_pose_is_a_fixed_point_with_zero_energy():
+    mesh = grid_mesh(stitches=(3, 3), refine=3)
+    arap = Arap(mesh.vertices, mesh.faces)
+    tilt = np.array([[1, 0, 0], [0, np.cos(0.4), -np.sin(0.4)], [0, np.sin(0.4), np.cos(0.4)]])
+    moved = mesh.vertices @ (rotation_z(0.7) @ tilt).T + np.array([1.0, -2.0, 0.5])
+    fixed = [0, 5, len(mesh.vertices) - 1]
+    arap.set_fixed(fixed)
+    assert arap.energy(moved) < 1e-12
+    assert np.allclose(arap.solve(moved[fixed], moved, iterations=3), moved, atol=1e-9)
+
+
+def test_more_iterations_lower_the_energy_and_a_shift_is_reached():
+    mesh = grid_mesh(stitches=(3, 3), refine=3)
+    arap = Arap(mesh.vertices, mesh.faces)
+    fixed = [0, 5, len(mesh.vertices) - 1]
+    arap.set_fixed(fixed)
+    shift = np.array([1.0, -2.0, 0.5])
+    energies = [arap.energy(arap.solve(mesh.vertices[fixed] + shift, mesh.vertices, iterations=n)) for n in (1, 5, 25, 100)]
+    assert all(a >= b for a, b in zip(energies, energies[1:])) and energies[-1] < 1e-2 * energies[0]
+    assert np.abs(arap.solve(mesh.vertices[fixed] + shift, mesh.vertices, iterations=400) - (mesh.vertices + shift)).max() < 2e-2  # converges slowly
+
+
+def test_the_handles_end_up_exactly_at_their_targets_and_the_energy_goes_down():
+    mesh = grid_mesh(stitches=(4, 4), refine=3)
+    arap = Arap(mesh.vertices, mesh.faces)
+    corner = len(mesh.vertices) - 1
+    arap.set_fixed([0, corner])
+    target = np.array([[0, 0, 0], mesh.vertices[corner] + [0, 0, 2.0]])
+    one = arap.solve(target, mesh.vertices, iterations=1)
+    many = arap.solve(target, mesh.vertices, iterations=15)
+    assert np.allclose(many[[0, corner]], target)
+    assert arap.energy(many) <= arap.energy(one) + 1e-12
+    # the lifted corner pulls the sheet up; the sheet does not stretch much (ARAP keeps edges nearly rigid)
+    edge = lambda p: np.linalg.norm(p[mesh.faces[:, 0]] - p[mesh.faces[:, 1]], axis=1)
+    assert 0.8 < (edge(many) / edge(mesh.vertices)).min() and (edge(many) / edge(mesh.vertices)).max() < 1.25
+
+
+def test_a_dense_solve_of_the_global_step_agrees_with_the_factored_one():
+    mesh = grid_mesh(stitches=(2, 2), refine=2)
+    arap = Arap(mesh.vertices, mesh.faces)
+    arap.set_fixed([0, 3])
+    targets = np.array([[0, 0, 0], [1.0, 2.0, 3.0]])
+    positions = np.array(mesh.vertices)
+    positions[[0, 3]] = targets
+    R = arap.rotations(positions)
+    rest = arap.rest_edges
+    rhs = arap.edge_sum @ (3 * arap.weights[..., None] * np.einsum("fab,ftb->fta", R[arap.faces].mean(1), rest)).reshape(-1, 3)
+    L = arap.laplacian.toarray()
+    u = arap.unknown
+    expected = np.linalg.solve(L[np.ix_(u, u)], rhs[u] - L[np.ix_(u, [0, 3])] @ targets)
+    assert np.allclose(arap.solve(targets, positions, iterations=1)[u], expected)
+
+
+def test_arap_needs_a_constraint():
+    mesh = grid_mesh(stitches=(2, 2), refine=2)
+    with pytest.raises(ValueError):
+        Arap(mesh.vertices, mesh.faces).set_fixed([])
+
+
+def test_session_drag_creates_a_handle_that_stays_and_the_surface_follows():
+    mesh = grid_mesh(stitches=(3, 3), refine=3)
+    session = DeformSession(mesh)
+    session.toggle_pin(0)  # the corner is pinned
+    last = len(mesh.vertices) - 1
+    assert session.begin_drag(last)
+    session.drag([0, 0, 1.5])
+    session.end_drag()
+    assert np.allclose(session.positions[last], mesh.vertices[last] + [0, 0, 1.5])
+    assert np.allclose(session.positions[0], mesh.vertices[0])
+    middle = len(mesh.vertices) // 2
+    assert session.positions[middle, 2] > 0.1  # the middle was pulled up with the corner
+    energy_with_handle = session.arap.energy(session.positions)
+    session.remove(last)  # the surface relaxes: its energy goes down (with one pinned corner it settles into a rigid copy)
+    assert session.arap.energy(session.positions) < 0.1 * energy_with_handle
+    assert not session.begin_drag(0)  # a pinned vertex is not draggable
+
+
+def test_a_group_moves_together_by_the_same_translation():
+    mesh = grid_mesh(stitches=(3, 3), refine=3)
+    session = DeformSession(mesh)
+    session.toggle_pin(0)
+    members = [5, 6, 7]
+    session.select_group(members)
+    assert session.begin_drag(6)
+    session.drag([0.0, 0.0, 2.0])
+    session.end_drag()
+    for vertex in members:
+        assert np.allclose(session.positions[vertex], mesh.vertices[vertex] + [0, 0, 2.0])
+    session.remove(5)  # removing one member removes the whole group
+    assert set(session.handles) == {0}
+
+
+def test_reset_restores_the_rest_shape():
+    mesh = grid_mesh(stitches=(2, 2), refine=2)
+    session = DeformSession(mesh)
+    session.toggle_pin(0)
+    session.begin_drag(8)
+    session.drag([0, 0, 1])
+    session.reset()
+    assert np.allclose(session.positions, mesh.vertices) and not session.handles

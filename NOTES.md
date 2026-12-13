@@ -56,3 +56,5 @@ Experiments are standalone scripts in `experiments/` (trainer + viewer pairs); s
 | fixed patterns | `predefined_train.py` | `predefined_view.py`, `predefined_plot_energy.py` |
 | random patterns | `random_patterns_benchmark.py`, `random_patterns_train.py`, `random_patterns_evaluate.py` | `random_patterns_benchmark_view.py`, `random_patterns_benchmark_plot.py`, `random_patterns_plot.py`, `random_patterns_compare_view.py` |
 | the generator | | `pattern_fields_view.py` |
+
+The deformation app (`Code/app/`, `python -m neuralstitches.app.deform_app`): a flat 10 × 10 stitch sheet, each stitch meshed 5 × 5 (51 × 51 vertices), deformed with the mouse by ARAP (handles, pins, groups). Next: track the deformed surface back to gradients in the knit pattern through the network.
