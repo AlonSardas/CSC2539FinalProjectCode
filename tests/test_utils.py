@@ -3,7 +3,7 @@ from pathlib import Path
 
 import numpy as np
 
-from neuralstitches.utils.pyvistautils import align_rigidly
+from neuralstitches.utils.geometryutils import align_rigidly, rigid_transform
 
 UTILS = Path(__file__).resolve().parent.parent / "Code" / "utils"
 
@@ -30,3 +30,14 @@ def test_align_rigidly_undoes_a_rotation_and_a_shift_but_keeps_the_shape():
     # a different shape stays different: distances between points are unchanged by the alignment
     other = rng.normal(size=(30, 3))
     assert np.allclose(np.linalg.norm(align_rigidly(other, reference)[0] - align_rigidly(other, reference)[1]), np.linalg.norm(other[0] - other[1]))
+
+
+def test_rigid_transform_recovers_the_motion_and_never_reflects():
+    rng = np.random.default_rng(1)
+    points = rng.normal(size=(40, 3))
+    angle = 1.1
+    rotation = np.array([[np.cos(angle), 0, np.sin(angle)], [0, 1, 0], [-np.sin(angle), 0, np.cos(angle)]])
+    shift = np.array([2.0, -1.0, 0.5])
+    found_rotation, found_shift = rigid_transform(points, points @ rotation.T + shift)
+    assert np.allclose(found_rotation, rotation) and np.allclose(found_shift, shift)
+    assert np.isclose(np.linalg.det(rigid_transform(points, points * [1, 1, -1])[0]), 1.0)  # a mirrored copy: still a rotation

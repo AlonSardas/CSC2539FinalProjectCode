@@ -7,13 +7,6 @@ import signal
 import numpy as np
 
 
-def align_rigidly(points: np.ndarray, reference: np.ndarray) -> np.ndarray:
-    """(N, 3) points moved onto the (N, 3) reference by translation and rotation only (Kabsch, no reflection)."""
-    P, F = points - points.mean(0), reference - reference.mean(0)
-    U, _, Vt = np.linalg.svd(P.T @ F)
-    return P @ U @ np.diag([1, 1, np.sign(np.linalg.det(U @ Vt))]) @ Vt
-
-
 def show_surface_snapshots(panels, png=None, snapshot=-1, columns=3, cmap="coolwarm", clim=(-1, 1)):
     """Show surfaces side by side with the same camera; one slider (or the left/right keys) steps through the snapshots.
 

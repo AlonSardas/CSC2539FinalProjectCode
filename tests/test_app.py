@@ -176,3 +176,47 @@ def test_changing_the_bending_of_a_session_deforms_the_surface_again():
     session.set_bending(10.0)
     assert not np.allclose(session.positions, before)
     assert np.allclose(session.positions[last], mesh.vertices[last] + [0, 0, 2.0])  # the handle stays where it is
+
+
+def test_locking_the_edges_pins_the_border_and_stops_the_rigid_motion():
+    mesh = grid_mesh(stitches=(3, 3), refine=2)
+    session = DeformSession(mesh, lock_edges=True)
+    assert session.edges_locked and set(session.handles) == set(mesh.boundary.tolist())
+    middle = len(mesh.vertices) // 2
+    session.begin_drag(middle)
+    session.drag([0, 0, 1.0])
+    session.end_drag()
+    assert np.allclose(session.positions[mesh.boundary], mesh.vertices[mesh.boundary])  # the edges did not move
+    assert session.positions[middle, 2] > 0.5
+    session.clear_handles()  # clearing keeps the pins, so the edges stay locked
+    assert session.edges_locked
+    session.set_edges_locked(False)
+    assert not session.handles
+    session.reset()
+    assert session.edges_locked  # a reset locks them again when they were locked at the start
+    assert np.allclose(session.positions, mesh.vertices)
+
+
+def test_align_puts_a_rigidly_moved_surface_back_in_the_frame_of_the_rest_sheet():
+    mesh = grid_mesh(stitches=(3, 3), refine=2)
+    session = DeformSession(mesh)
+    session.toggle_pin(0)
+    tilt = np.array([[1, 0, 0], [0, np.cos(0.4), -np.sin(0.4)], [0, np.sin(0.4), np.cos(0.4)]])
+    rotation, shift = rotation_z(0.7) @ tilt, np.array([3.0, -2.0, 1.0])
+    session.positions = mesh.vertices @ rotation.T + shift
+    session.handles[0].target = session.positions[0].copy()
+    session.align()
+    assert np.allclose(session.positions, mesh.vertices, atol=1e-9)
+    assert np.allclose(session.handles[0].target, mesh.vertices[0], atol=1e-9)  # the handles moved along
+    energy = session.arap.energy(session.positions)
+    session.align()
+    assert np.isclose(session.arap.energy(session.positions), energy)  # the energy does not see rigid motions
+
+
+def test_mesh_boundary_is_the_four_outer_edges():
+    mesh = grid_mesh(stitches=(2, 3), refine=2)
+    nx, ny = 4, 6
+    assert len(mesh.boundary) == 2 * (nx + ny)
+    x, y = mesh.vertices[mesh.boundary, 0], mesh.vertices[mesh.boundary, 1]
+    on_edge = np.isclose(x, 0) | np.isclose(x, 2 * 1.4) | np.isclose(y, 0) | np.isclose(y, 3 * 1.2)
+    assert on_edge.all()

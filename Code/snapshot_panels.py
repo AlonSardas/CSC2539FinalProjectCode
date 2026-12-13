@@ -6,7 +6,7 @@ import torch
 
 from neuralstitches.energy import KnitShellMaterial
 from neuralstitches.network import DisplacementMLP
-from neuralstitches.utils.pyvistautils import align_rigidly
+from neuralstitches.utils.geometryutils import align_rigidly
 
 
 def surface_panel(material: KnitShellMaterial, pattern: torch.Tensor, pattern_dim: int, state_dicts: list, titles: list, per_cell: int = 4) -> dict:

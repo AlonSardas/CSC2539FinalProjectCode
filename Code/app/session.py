@@ -4,6 +4,7 @@ import numpy as np
 
 from neuralstitches.app.arap import Arap
 from neuralstitches.app.mesh import GridMesh
+from neuralstitches.utils.geometryutils import rigid_transform
 
 
 @dataclass
@@ -19,10 +20,12 @@ class DeformSession:
     """The state of a deformation: the mesh, the handles, and the current positions of the vertices (no window needed).
 
     Dragging a vertex makes it a handle that stays where it is released; the rest of the surface follows by ARAP.
-    The handles of a group (see select_group) move together by the same translation.
+    The handles of a group (see select_group) move together by the same translation. The four outer edges can be
+    locked (pinned at their rest positions), which also removes the rigid motions of the surface; align() puts a surface
+    whose edges are free back into the frame of the rest sheet (as the penalties of the training do).
     """
 
-    def __init__(self, mesh: GridMesh, iterations: int = 2, relax_iterations: int = 20, bending: float = 5.0):
+    def __init__(self, mesh: GridMesh, iterations: int = 2, relax_iterations: int = 20, bending: float = 5.0, lock_edges: bool = False):
         self.mesh, self.iterations, self.relax_iterations = mesh, iterations, relax_iterations
         self.arap = Arap(mesh.vertices, mesh.faces, bending=bending)
         self.positions = mesh.vertices.copy()
@@ -30,6 +33,9 @@ class DeformSession:
         self._drag: dict[int, np.ndarray] | None = None  # vertex -> its target when the drag began
         self._next_group = 0
         self._factored: tuple | None = None
+        self.lock_edges_at_reset = lock_edges
+        if lock_edges:
+            self.set_edges_locked(True)
 
     def set_bending(self, bending: float) -> None:
         """Change the bending stiffness of the surface (0: plain ARAP, creases are free) and deform again."""
@@ -37,15 +43,45 @@ class DeformSession:
         self._factored = tuple(sorted(self.handles)) if self.handles else None
         self._solve(self.relax_iterations)
 
+    @property
+    def edges_locked(self) -> bool:
+        return all(v in self.handles and self.handles[v].pinned for v in self.mesh.boundary)
+
+    def set_edges_locked(self, locked: bool) -> None:
+        """Pin the four outer edges where they are, or let them go (other pins stay)."""
+        self._drag = None
+        for vertex in self.mesh.boundary:
+            vertex = int(vertex)
+            if locked:
+                self.handles[vertex] = Handle(self.positions[vertex].copy(), pinned=True)
+            elif vertex in self.handles and self.handles[vertex].pinned:
+                del self.handles[vertex]
+        self._factored = None
+        self._solve(self.relax_iterations)
+
     def reset(self) -> None:
-        """Back to the rest shape, without handles."""
+        """Back to the rest shape, without handles (the edges are locked again if they were locked at the start)."""
         self.handles.clear()
         self._drag = None
         self.positions = self.mesh.vertices.copy()
+        self._factored = None
+        if self.lock_edges_at_reset:
+            self.set_edges_locked(True)
 
     def clear_handles(self) -> None:
-        """Remove all the handles; the surface stays as it is."""
-        self.handles.clear()
+        """Remove all the handles that are not pinned; the surface stays as it is."""
+        self.handles = {v: h for v, h in self.handles.items() if h.pinned}
+        self._drag = None
+
+    def align(self) -> None:
+        """Move the whole surface, rigidly, into the frame of the rest sheet: the same centre, the best-fitting orientation.
+
+        This removes the translation, the tilt and the spin that the energy cannot see (the handles move along).
+        """
+        rotation, shift = rigid_transform(self.positions, self.mesh.vertices)
+        self.positions = self.positions @ rotation.T + shift
+        for handle in self.handles.values():
+            handle.target = handle.target @ rotation.T + shift
         self._drag = None
 
     def begin_drag(self, vertex: int) -> bool:

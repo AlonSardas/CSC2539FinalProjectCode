@@ -55,8 +55,8 @@ A flat 10 x 10 stitch sheet (every stitch meshed 2 x 2, `--refine 5` for 5 x 5) 
 Open it from any folder with the venv active:
 
 ```bash
-python -m neuralstitches.app.deform_app            # --stitches NX NY, --stitch-size DX DY, --refine N, --bending B
+python -m neuralstitches.app.deform_app            # --stitches NX NY, --stitch-size DX DY, --refine N, --bending B, --free-edges
 ```
 
-Drag a vertex to move it (it stays a handle, drawn as a sphere, where you let go), shift+drag pushes or pulls along the view, ctrl+click pins a vertex, right-click or `X` near a handle removes it, `S` then drag a box groups the vertices inside so they move together, `R` resets the shape, `C` clears the handles, `V` or the "reset view" button resets the camera. The slider sets the bending stiffness (0 is plain ARAP, where creases are free).
+The four outer edges start locked (a blue outline), which also removes the rigid motions of the sheet; `--free-edges` starts without. Click the **Help (H)** button in the window for all the controls: drag a vertex to move it (it stays a handle, an orange marker), shift+drag pushes or pulls along the view, ctrl+click pins, right-click or `X` removes a handle, `S` then drag a box groups vertices, **Lock edges (L)**, **Align (A)** (moves the whole shape rigidly back into the frame of the rest sheet), **Reset view (V)**, `R` resets the shape, `C` clears the handles, and a slider sets the bending stiffness (0 is plain ARAP, where creases are free).
 Dragging the background turns the view around the vertical z axis (left-right) and tilts it (up-down), with no roll; the wheel zooms.
