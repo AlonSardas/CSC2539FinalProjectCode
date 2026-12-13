@@ -20,12 +20,13 @@ class DeformSession:
     """The state of a deformation: the mesh, the handles, and the current positions of the vertices (no window needed).
 
     Dragging a vertex makes it a handle that stays where it is released; the rest of the surface follows by ARAP.
-    The handles of a group (see select_group) move together by the same translation. The four outer edges can be
-    locked (pinned at their rest positions), which also removes the rigid motions of the surface; align() puts a surface
-    whose edges are free back into the frame of the rest sheet (as the penalties of the training do).
+    The handles of a group (see select_group) move together by the same translation. A few anchors on the four outer
+    edges (pinned handles at their rest positions) hold the sheet in place, so it cannot move rigidly; every anchor can be
+    dragged or removed like any handle. align() puts a surface whose anchors were taken away back into the frame of the
+    rest sheet (as the penalties of the training do).
     """
 
-    def __init__(self, mesh: GridMesh, iterations: int = 2, relax_iterations: int = 20, bending: float = 5.0, lock_edges: bool = False):
+    def __init__(self, mesh: GridMesh, iterations: int = 2, relax_iterations: int = 20, bending: float = 2.5, anchors: int = 0):
         self.mesh, self.iterations, self.relax_iterations = mesh, iterations, relax_iterations
         self.arap = Arap(mesh.vertices, mesh.faces, bending=bending)
         self.positions = mesh.vertices.copy()
@@ -33,9 +34,9 @@ class DeformSession:
         self._drag: dict[int, np.ndarray] | None = None  # vertex -> its target when the drag began
         self._next_group = 0
         self._factored: tuple | None = None
-        self.lock_edges_at_reset = lock_edges
-        if lock_edges:
-            self.set_edges_locked(True)
+        self.anchor_vertices = mesh.anchor_vertices(anchors)
+        if len(self.anchor_vertices):
+            self.set_anchors(True)
 
     def set_bending(self, bending: float) -> None:
         """Change the bending stiffness of the surface (0: plain ARAP, creases are free) and deform again."""
@@ -44,29 +45,29 @@ class DeformSession:
         self._solve(self.relax_iterations)
 
     @property
-    def edges_locked(self) -> bool:
-        return all(v in self.handles and self.handles[v].pinned for v in self.mesh.boundary)
+    def has_anchors(self) -> bool:
+        """Whether every default anchor is a handle (dragged or not)."""
+        return len(self.anchor_vertices) > 0 and all(int(v) in self.handles for v in self.anchor_vertices)
 
-    def set_edges_locked(self, locked: bool) -> None:
-        """Pin the four outer edges where they are, or let them go (other pins stay)."""
+    def set_anchors(self, on: bool) -> None:
+        """Pin the default anchors where they are (those that are not handles yet), or remove all of them."""
         self._drag = None
-        for vertex in self.mesh.boundary:
-            vertex = int(vertex)
-            if locked:
+        for vertex in map(int, self.anchor_vertices):
+            if on and vertex not in self.handles:
                 self.handles[vertex] = Handle(self.positions[vertex].copy(), pinned=True)
-            elif vertex in self.handles and self.handles[vertex].pinned:
+            elif not on and vertex in self.handles:
                 del self.handles[vertex]
         self._factored = None
         self._solve(self.relax_iterations)
 
     def reset(self) -> None:
-        """Back to the rest shape, without handles (the edges are locked again if they were locked at the start)."""
+        """Back to the rest shape, with only the default anchors as handles."""
         self.handles.clear()
         self._drag = None
         self.positions = self.mesh.vertices.copy()
         self._factored = None
-        if self.lock_edges_at_reset:
-            self.set_edges_locked(True)
+        if len(self.anchor_vertices):
+            self.set_anchors(True)
 
     def clear_handles(self) -> None:
         """Remove all the handles that are not pinned; the surface stays as it is."""
@@ -85,11 +86,10 @@ class DeformSession:
         self._drag = None
 
     def begin_drag(self, vertex: int) -> bool:
-        """Start dragging a vertex (and its group). Pinned vertices cannot be dragged: returns False for them."""
-        if vertex in self.handles and self.handles[vertex].pinned:
-            return False
+        """Start dragging a vertex (and its group). A pinned handle can be dragged too: it becomes an ordinary handle."""
         if vertex not in self.handles:
             self.handles[vertex] = Handle(self.positions[vertex].copy())
+        self.handles[vertex].pinned = False
         group = self.handles[vertex].group
         members = [v for v, h in self.handles.items() if group is not None and h.group == group] or [vertex]
         self._drag = {v: self.handles[v].target.copy() for v in members}
@@ -107,7 +107,7 @@ class DeformSession:
         self._drag = None
 
     def toggle_pin(self, vertex: int) -> None:
-        """Pin a vertex where it is, or unpin it if it is pinned."""
+        """Pin a vertex where it is (also a handle that was moved), or remove it if it is pinned."""
         if vertex in self.handles and self.handles[vertex].pinned:
             self.remove(vertex)
         else:

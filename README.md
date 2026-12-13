@@ -51,12 +51,12 @@ Run the tests with `uv run pytest`.
 
 ## Deformation app
 
-A flat 10 x 10 stitch sheet (every stitch meshed 2 x 2, `--refine 5` for 5 x 5) that you deform with the mouse; the surface follows by as-rigid-as-possible (ARAP) deformation with a bending term, so it does not crease sharply.
+A flat 10 x 10 stitch sheet (every stitch meshed 2 x 2, `--refine 5` for 5 x 5) that you deform with the mouse; the surface follows by as-rigid-as-possible (ARAP) deformation with a bending term (default stiffness 2.5), so it does not crease sharply.
 Open it from any folder with the venv active:
 
 ```bash
-python -m neuralstitches.app.deform_app            # --stitches NX NY, --stitch-size DX DY, --refine N, --bending B, --free-edges
+python -m neuralstitches.app.deform_app            # --stitches NX NY, --stitch-size DX DY, --refine N, --bending B, --anchors N
 ```
 
-The four outer edges start locked (a blue outline), which also removes the rigid motions of the sheet; `--free-edges` starts without. Click the **Help (H)** button in the window for all the controls: drag a vertex to move it (it stays a handle, an orange marker), shift+drag pushes or pulls along the view, ctrl+click pins, right-click or `X` removes a handle, `S` then drag a box groups vertices, **Lock edges (L)**, **Align (A)** (moves the whole shape rigidly back into the frame of the rest sheet), **Reset view (V)**, `R` resets the shape, `C` clears the handles, and a slider sets the bending stiffness (0 is plain ARAP, where creases are free).
+The sheet starts held by 5 blue anchors on each outer edge (16 in all, which also removes the rigid motions of the sheet); `--anchors 0` starts without. Anchors are ordinary handles: drag them, remove them, add more. Click the **Help (H)** button in the window (top right) for all the controls: drag a vertex to move it (it stays a handle, an orange marker), shift+drag pushes or pulls along the view, ctrl+click adds an anchor, right-click or `X` removes a handle, `S` then drag a box groups vertices, **Anchors (L)** puts the default anchors back or removes them, **Align (A)** moves the whole shape rigidly back into the frame of the rest sheet, **Reset view (V)**, `R` resets the shape, `C` clears the orange handles, and a slider sets the bending stiffness (0 is plain ARAP, where creases are free).
 Dragging the background turns the view around the vertical z axis (left-right) and tilts it (up-down), with no roll; the wheel zooms.

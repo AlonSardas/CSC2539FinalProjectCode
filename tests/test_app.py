@@ -97,7 +97,7 @@ def test_session_drag_creates_a_handle_that_stays_and_the_surface_follows():
     energy_with_handle = session.arap.energy(session.positions)
     session.remove(last)  # the surface relaxes: its energy goes down (with one pinned corner it settles into a rigid copy)
     assert session.arap.energy(session.positions) < 0.1 * energy_with_handle
-    assert not session.begin_drag(0)  # a pinned vertex is not draggable
+    assert session.begin_drag(0) and not session.handles[0].pinned  # a pinned handle can be dragged: it becomes an ordinary one
 
 
 def test_a_group_moves_together_by_the_same_translation():
@@ -178,23 +178,50 @@ def test_changing_the_bending_of_a_session_deforms_the_surface_again():
     assert np.allclose(session.positions[last], mesh.vertices[last] + [0, 0, 2.0])  # the handle stays where it is
 
 
-def test_locking_the_edges_pins_the_border_and_stops_the_rigid_motion():
-    mesh = grid_mesh(stitches=(3, 3), refine=2)
-    session = DeformSession(mesh, lock_edges=True)
-    assert session.edges_locked and set(session.handles) == set(mesh.boundary.tolist())
+def test_anchors_are_evenly_spaced_on_the_four_edges_and_hold_the_sheet():
+    mesh = grid_mesh(stitches=(4, 3), refine=2)
+    anchors = mesh.anchor_vertices(5)
+    assert len(anchors) == 4 * 5 - 4  # the four corners belong to two edges
+    assert set(anchors) <= set(mesh.boundary.tolist())
+    for corner in (0, 8, len(mesh.vertices) - 9, len(mesh.vertices) - 1):  # the corners of the 9 x 7 vertex grid
+        assert corner in anchors
+    assert len(mesh.anchor_vertices(0)) == 0
+    session = DeformSession(mesh, anchors=5)
+    assert session.has_anchors and set(session.handles) == set(anchors.tolist())
+    assert all(h.pinned for h in session.handles.values())
     middle = len(mesh.vertices) // 2
     session.begin_drag(middle)
     session.drag([0, 0, 1.0])
     session.end_drag()
-    assert np.allclose(session.positions[mesh.boundary], mesh.vertices[mesh.boundary])  # the edges did not move
+    assert np.allclose(session.positions[anchors], mesh.vertices[anchors])  # the anchors stayed at their rest positions
     assert session.positions[middle, 2] > 0.5
-    session.clear_handles()  # clearing keeps the pins, so the edges stay locked
-    assert session.edges_locked
-    session.set_edges_locked(False)
+    # the edges between the anchors are free, so the sheet can bend there
+    assert not np.allclose(session.positions[mesh.boundary], mesh.vertices[mesh.boundary])
+
+
+def test_an_anchor_can_be_dragged_removed_and_put_back():
+    mesh = grid_mesh(stitches=(3, 3), refine=2)
+    session = DeformSession(mesh, anchors=3)
+    anchor = int(mesh.anchor_vertices(3)[1])
+    assert session.begin_drag(anchor)  # a pinned handle can be dragged: it becomes an ordinary handle
+    session.drag([0, 0, 1.0])
+    session.end_drag()
+    assert not session.handles[anchor].pinned and np.allclose(session.positions[anchor], mesh.vertices[anchor] + [0, 0, 1.0])
+    session.remove(anchor)
+    assert anchor not in session.handles and not session.has_anchors
+    session.set_anchors(True)  # put back where the vertex is now
+    assert session.has_anchors and session.handles[anchor].pinned
+    session.set_anchors(False)
     assert not session.handles
+    session.clear_handles()
+    session.set_anchors(True)
+    session.begin_drag(len(mesh.vertices) // 2)
+    session.drag([0, 0, 1.0])
+    session.end_drag()
+    session.clear_handles()  # clearing removes the dragged handle, the anchors stay
+    assert session.has_anchors and len(session.handles) == len(mesh.anchor_vertices(3))
     session.reset()
-    assert session.edges_locked  # a reset locks them again when they were locked at the start
-    assert np.allclose(session.positions, mesh.vertices)
+    assert session.has_anchors and np.allclose(session.positions, mesh.vertices)
 
 
 def test_align_puts_a_rigidly_moved_surface_back_in_the_frame_of_the_rest_sheet():

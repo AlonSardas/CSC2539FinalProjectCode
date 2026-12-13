@@ -10,9 +10,9 @@ from neuralstitches.app.session import DeformSession
 HELP_TEXT = """Deformation app
 
 MOUSE
-  drag a vertex          move it; it stays a handle (orange)
+  drag a vertex          move it; it stays a handle (orange); the blue anchors can be dragged too
   shift + drag           push / pull along the view direction
-  ctrl + click           pin a vertex (blue); ctrl + click again to unpin
+  ctrl + click           add an anchor (blue, stays where it is); ctrl + click again removes it
   right-click  or  X     remove the handle near the cursor (a group goes whole)
   drag the background    turn around z (left-right), tilt (up-down)
   wheel / middle drag    zoom / pan
@@ -21,10 +21,10 @@ GROUPS
   S, then drag a box     the vertices inside become a group (green) that moves together
 
 BUTTONS AND KEYS
-  Lock edges (L)         pin the four outer edges at their rest position
+  Anchors (L)            put back the 5 anchors per outer edge (or take them all away)
   Align (A)              move the whole shape rigidly back into the frame of the rest sheet
   Reset view (V)         the starting camera
-  R                      reset the shape        C   clear the handles (pins stay)
+  R                      reset the shape        C   clear the orange handles (anchors stay)
   slider                 bending stiffness: 0 is plain ARAP (creases are free), higher is smoother
   Help (H)               show or hide this panel"""
 COLORS = {"moving": (255, 140, 0), "group": (0, 170, 120), "pinned": (30, 80, 220)}
@@ -35,8 +35,8 @@ INK = (0.11, 0.17, 0.25)
 class TextButton:
     """A clickable text with a frame and a filled background, drawn in the window: it looks like a button, not a checkbox."""
 
-    def __init__(self, plotter, text: str, position: tuple[int, int], callback, toggle: bool = False):
-        self.plotter, self.callback, self.toggle, self.position = plotter, callback, toggle, position
+    def __init__(self, plotter, text: str, row: int, callback, toggle: bool = False):
+        self.plotter, self.callback, self.toggle = plotter, callback, toggle
         self.actor = vtk.vtkTextActor()
         self.actor.SetInput(f"  {text}  ")
         prop = self.actor.GetTextProperty()
@@ -46,9 +46,10 @@ class TextButton:
         prop.SetFrameWidth(2)
         prop.SetFrameColor(*INK)
         prop.SetBackgroundOpacity(1.0)
-        prop.SetJustificationToLeft()
-        prop.SetVerticalJustificationToBottom()
-        self.actor.SetDisplayPosition(*position)
+        prop.SetJustificationToRight()
+        prop.SetVerticalJustificationToTop()
+        self.actor.GetPositionCoordinate().SetCoordinateSystemToNormalizedViewport()
+        self.actor.SetPosition(0.99, 0.985 - 0.052 * row)  # the top right corner, one button below the other
         plotter.add_actor(self.actor, name=f"button {text}", reset_camera=False, pickable=False)
         self.set_active(False)
 
@@ -58,11 +59,16 @@ class TextButton:
         prop.SetBackgroundColor(*(INK if active else (0.80, 0.85, 0.91)))
         prop.SetColor(*((1.0, 1.0, 1.0) if active else INK))
 
-    def contains(self, x: float, y: float) -> bool:
+    def box(self) -> tuple[float, float, float, float]:
+        """The button on the screen: x0, x1, y0, y1 in pixels."""
         box = [0.0, 0.0, 0.0, 0.0]
-        self.actor.GetBoundingBox(self.plotter.renderer, box)  # relative to the position of the text
-        left, bottom = self.position
-        return left + box[0] - 6 <= x <= left + box[1] + 6 and bottom + box[2] - 6 <= y <= bottom + box[3] + 6
+        self.actor.GetBoundingBox(self.plotter.renderer, box)  # relative to the (justified) position of the text
+        anchor = self.actor.GetPositionCoordinate().GetComputedDisplayValue(self.plotter.renderer)
+        return anchor[0] + box[0], anchor[0] + box[1], anchor[1] + box[2], anchor[1] + box[3]
+
+    def contains(self, x: float, y: float) -> bool:
+        x0, x1, y0, y1 = self.box()
+        return x0 - 6 <= x <= x1 + 6 and y0 - 6 <= y <= y1 + 6
 
 
 class DeformWindow:
@@ -88,16 +94,13 @@ class DeformWindow:
         lines = np.column_stack([np.full(len(session.mesh.stitch_lines), 2), session.mesh.stitch_lines]).ravel()
         self.stitches = pv.PolyData(positions.copy(), lines=lines)
         self.plotter.add_mesh(self.stitches, color="#1b2a41", line_width=3, pickable=False, name="stitches")
-        border = np.column_stack([np.full(len(session.mesh.border_lines), 2), session.mesh.border_lines]).ravel()
-        self.locked_outline = pv.PolyData(positions.copy(), lines=border)
-        self.locked_actor = self.plotter.add_mesh(self.locked_outline, color="#1e50dc", line_width=7, pickable=False, name="locked edges")
         first = pv.PolyData(np.zeros((1, 3)))
         first["rgb"] = np.array([COLORS["moving"]], dtype=np.uint8)
         self.handle_actor = self.plotter.add_mesh(first, scalars="rgb", rgb=True, point_size=16, render_points_as_spheres=True, pickable=False, name="handles")
         self.handle_actor.SetVisibility(False)
         self.plotter.show_axes()
         self.plotter.enable_terrain_style(mouse_wheel_zooms=True)  # left-right turns around the vertical z axis, up-down tilts; no roll
-        self.status = self._corner_text(1.0, 1.0, "right", "top", size=14)
+        self.status = self._corner_text(0.01, 0.01, "left", "bottom", size=14)
         self.help = self._corner_text(0.01, 0.99, "left", "top", size=14)
         self.help.SetInput(HELP_TEXT)
         self.help.GetTextProperty().SetFontFamilyToCourier()
@@ -111,10 +114,10 @@ class DeformWindow:
         self.reset_camera()
 
         self.buttons = {
-            "help": TextButton(self.plotter, "Help (H)", (15, 15), self.toggle_help, toggle=True),
-            "lock": TextButton(self.plotter, "Lock edges (L)", (15, 52), self.toggle_edges_locked, toggle=True),
-            "align": TextButton(self.plotter, "Align (A)", (15, 89), self.align),
-            "view": TextButton(self.plotter, "Reset view (V)", (15, 126), self.reset_camera),
+            "help": TextButton(self.plotter, "Help (H)", 0, self.toggle_help, toggle=True),
+            "anchors": TextButton(self.plotter, "Anchors (L)", 1, self.toggle_anchors, toggle=True),
+            "align": TextButton(self.plotter, "Align (A)", 2, self.align),
+            "view": TextButton(self.plotter, "Reset view (V)", 3, self.reset_camera),
         }
         self._bending_slider = self.plotter.add_slider_widget(
             lambda value: (self.session.set_bending(float(value)), self.refresh()), (0.0, 20.0), value=self.session.arap.bending,
@@ -130,7 +133,7 @@ class DeformWindow:
             self.style.AddObserver(event, handler)
         for key, action in (
             ("r", self.reset), ("c", self.clear_handles), ("s", self.toggle_select_mode), ("v", self.reset_camera), ("x", self.remove_handle_under_cursor),
-            ("Delete", self.remove_handle_under_cursor), ("h", self.toggle_help), ("l", self.toggle_edges_locked), ("a", self.align),
+            ("Delete", self.remove_handle_under_cursor), ("h", self.toggle_help), ("l", self.toggle_anchors), ("a", self.align),
         ):
             self.plotter.add_key_event(key, action)
         self.refresh()
@@ -148,8 +151,8 @@ class DeformWindow:
         self.session.align()
         self.refresh()
 
-    def toggle_edges_locked(self) -> None:
-        self.session.set_edges_locked(not self.session.edges_locked)
+    def toggle_anchors(self) -> None:
+        self.session.set_anchors(not self.session.has_anchors)
         self.refresh()
 
     def toggle_help(self) -> None:
@@ -178,10 +181,7 @@ class DeformWindow:
         positions = self.session.positions
         self.surface.points = positions
         self.stitches.points = positions
-        self.locked_outline.points = positions
-        self.locked_actor.SetVisibility(self.session.edges_locked)
-        locked = set(self.session.mesh.boundary.tolist()) if self.session.edges_locked else set()
-        handles = {v: h for v, h in self.session.handles.items() if v not in locked}  # a locked edge is drawn as an outline, not as markers
+        handles = self.session.handles
         if handles:
             vertices = sorted(handles)
             kinds = ["pinned" if handles[v].pinned else "group" if handles[v].group is not None else "moving" for v in vertices]
@@ -191,7 +191,7 @@ class DeformWindow:
             mapper.SetInputData(markers)
             mapper.SelectColorArray("rgb")
         self.handle_actor.SetVisibility(bool(handles))
-        self.buttons["lock"].set_active(self.session.edges_locked)
+        self.buttons["anchors"].set_active(self.session.has_anchors)
         mode = "SELECT: drag a box around the vertices to group   " if self.select_mode else ""
         pinned = sum(h.pinned for h in handles.values())
         self.status.SetInput(f"{mode}handles: {len(handles) - pinned}   pinned: {pinned}   (H: help)")

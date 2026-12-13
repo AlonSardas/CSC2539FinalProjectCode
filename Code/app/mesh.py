@@ -11,14 +11,19 @@ class GridMesh:
     faces:         (m, 3) vertex indices, counter-clockwise seen from +z
     stitch_lines:  (k, 2) vertex pairs: the mesh edges that lie on the borders between stitches
     boundary:      the vertices on the four outer edges of the sheet
-    border_lines:  (k, 2) vertex pairs: the mesh edges along the four outer edges
+    edges:         the four outer edges, each the vertex indices in order along the edge
     """
 
     vertices: np.ndarray
     faces: np.ndarray
     stitch_lines: np.ndarray
     boundary: np.ndarray
-    border_lines: np.ndarray
+    edges: tuple
+
+    def anchor_vertices(self, per_edge: int) -> np.ndarray:
+        """per_edge evenly spaced vertices on every outer edge, the corners included (they belong to two edges)."""
+        picks = [edge[np.round(np.linspace(0, len(edge) - 1, per_edge)).astype(int)] for edge in self.edges] if per_edge > 0 else []
+        return np.unique(np.concatenate(picks)) if picks else np.array([], dtype=int)
 
 
 def grid_mesh(stitches: tuple[int, int] = (10, 10), stitch_size: tuple[float, float] = (1.4, 1.2), refine: int = 5) -> GridMesh:
@@ -40,6 +45,5 @@ def grid_mesh(stitches: tuple[int, int] = (10, 10), stitch_size: tuple[float, fl
 
     vertical = [np.stack([index[:-1, column], index[1:, column]], axis=1) for column in range(0, nx + 1, refine)]
     horizontal = [np.stack([index[row, :-1], index[row, 1:]], axis=1) for row in range(0, ny + 1, refine)]
-    border = np.unique(np.concatenate([index[0], index[-1], index[:, 0], index[:, -1]]))
-    around = [np.stack([line[:-1], line[1:]], axis=1) for line in (index[0], index[-1], index[:, 0], index[:, -1])]
-    return GridMesh(vertices, faces, np.concatenate(vertical + horizontal), border, np.concatenate(around))
+    edges = (index[0], index[:, -1], index[-1], index[:, 0])
+    return GridMesh(vertices, faces, np.concatenate(vertical + horizontal), np.unique(np.concatenate(edges)), edges)
