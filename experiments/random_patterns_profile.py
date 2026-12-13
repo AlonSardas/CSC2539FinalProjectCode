@@ -9,7 +9,7 @@ Every setup runs a few warm-up steps and then times the parts of a step (the GPU
 The setups vary the number of patterns B, the points n per pattern (B * n rows in all) and the network: the
 (x, y)-only network, or the one that also takes the 100-value pattern. Writes <results-dir>/<timestamp>.json.
 
-  python experiments/random_patterns_profile.py --device cuda
+  python experiments/random_patterns_profile.py --device cuda [--threads 1]
 """
 import argparse
 import json
@@ -69,6 +69,8 @@ def profile(material, kind, B, n, args):
 
 
 def main(args):
+    if args.threads:
+        torch.set_num_threads(args.threads)  # CPU threads of torch: many tiny CPU operations can be slower with many threads
     torch.set_default_device(args.device)
     material = KnitShellMaterial()
     results = []
@@ -94,5 +96,6 @@ if __name__ == "__main__":
     parser.add_argument("--steps", type=int, default=10, help="timed steps per setup")
     parser.add_argument("--warmup", type=int, default=3, help="steps before the timing starts")
     parser.add_argument("--max-points", type=int, default=2**15, help="cap on the points per pattern (for a quick local test)")
+    parser.add_argument("--threads", type=int, default=None, help="torch CPU threads (default: torch's own choice)")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     main(parser.parse_args())
