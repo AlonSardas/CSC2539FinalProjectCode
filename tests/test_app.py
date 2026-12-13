@@ -70,7 +70,7 @@ def test_a_dense_solve_of_the_global_step_agrees_with_the_factored_one():
     R = arap.rotations(positions)
     rest = arap.rest_edges
     rhs = arap.edge_sum @ (3 * arap.weights[..., None] * np.einsum("fab,ftb->fta", R[arap.faces].mean(1), rest)).reshape(-1, 3)
-    L = arap.laplacian.toarray()
+    L = arap.system.toarray()
     u = arap.unknown
     expected = np.linalg.solve(L[np.ix_(u, u)], rhs[u] - L[np.ix_(u, [0, 3])] @ targets)
     assert np.allclose(arap.solve(targets, positions, iterations=1)[u], expected)
@@ -123,3 +123,56 @@ def test_reset_restores_the_rest_shape():
     session.drag([0, 0, 1])
     session.reset()
     assert np.allclose(session.positions, mesh.vertices) and not session.handles
+
+
+def dihedral_degrees(positions, faces):
+    """The angle between the normals of every pair of neighbouring triangles."""
+    corners = positions[faces]
+    normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    normals /= np.linalg.norm(normals, axis=1, keepdims=True)
+    edges = {}
+    for f, tri in enumerate(faces):
+        for a, b in ((0, 1), (1, 2), (2, 0)):
+            edges.setdefault(tuple(sorted((tri[a], tri[b]))), []).append(f)
+    pairs = np.array([v for v in edges.values() if len(v) == 2])
+    return np.degrees(np.arccos((normals[pairs[:, 0]] * normals[pairs[:, 1]]).sum(1).clip(-1, 1)))
+
+
+def test_the_bending_term_is_zero_for_a_rigid_pose_of_the_flat_sheet():
+    mesh = grid_mesh(stitches=(3, 3), refine=3)
+    arap = Arap(mesh.vertices, mesh.faces, bending=5.0)
+    tilt = np.array([[1, 0, 0], [0, np.cos(0.4), -np.sin(0.4)], [0, np.sin(0.4), np.cos(0.4)]])
+    moved = mesh.vertices @ (rotation_z(0.7) @ tilt).T + np.array([1.0, -2.0, 0.5])
+    fixed = [0, 5, len(mesh.vertices) - 1]
+    arap.set_fixed(fixed)
+    assert np.allclose(arap.solve(moved[fixed], moved, iterations=3), moved, atol=1e-9)  # still a fixed point
+    assert np.abs(arap._bending_matrix @ mesh.vertices).max() < 1e-9  # no curvature in the flat rest sheet
+
+
+def test_bending_makes_the_lifted_sheet_smoother():
+    mesh = grid_mesh(stitches=(6, 6), refine=3)
+    nx = 6 * 3 + 1
+    middle = (nx // 2) * nx + nx // 2
+    fixed = [0, nx - 1, nx * (nx - 1), nx * nx - 1, middle]
+    target = mesh.vertices[fixed].copy()
+    target[-1, 2] = 3.0
+    smooth = {}
+    for bending in (0.0, 10.0):
+        arap = Arap(mesh.vertices, mesh.faces, bending=bending)
+        arap.set_fixed(fixed)
+        smooth[bending] = np.percentile(dihedral_degrees(arap.solve(target, mesh.vertices, iterations=60), mesh.faces), 95)
+    assert smooth[10.0] < 0.8 * smooth[0.0]
+
+
+def test_changing_the_bending_of_a_session_deforms_the_surface_again():
+    mesh = grid_mesh(stitches=(4, 4), refine=3)
+    session = DeformSession(mesh, bending=0.0)
+    session.toggle_pin(0)
+    last = len(mesh.vertices) - 1
+    session.begin_drag(last)
+    session.drag([0, 0, 2.0])
+    session.end_drag()
+    before = session.positions.copy()
+    session.set_bending(10.0)
+    assert not np.allclose(session.positions, before)
+    assert np.allclose(session.positions[last], mesh.vertices[last] + [0, 0, 2.0])  # the handle stays where it is

@@ -22,14 +22,20 @@ class DeformSession:
     The handles of a group (see select_group) move together by the same translation.
     """
 
-    def __init__(self, mesh: GridMesh, iterations: int = 2, relax_iterations: int = 20):
+    def __init__(self, mesh: GridMesh, iterations: int = 2, relax_iterations: int = 20, bending: float = 5.0):
         self.mesh, self.iterations, self.relax_iterations = mesh, iterations, relax_iterations
-        self.arap = Arap(mesh.vertices, mesh.faces)
+        self.arap = Arap(mesh.vertices, mesh.faces, bending=bending)
         self.positions = mesh.vertices.copy()
         self.handles: dict[int, Handle] = {}
         self._drag: dict[int, np.ndarray] | None = None  # vertex -> its target when the drag began
         self._next_group = 0
         self._factored: tuple | None = None
+
+    def set_bending(self, bending: float) -> None:
+        """Change the bending stiffness of the surface (0: plain ARAP, creases are free) and deform again."""
+        self.arap.set_bending(bending)
+        self._factored = tuple(sorted(self.handles)) if self.handles else None
+        self._solve(self.relax_iterations)
 
     def reset(self) -> None:
         """Back to the rest shape, without handles."""

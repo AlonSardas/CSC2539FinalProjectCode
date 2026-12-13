@@ -7,10 +7,11 @@ import vtk
 from neuralstitches.app.session import DeformSession
 
 HELP = (
-    "drag: move a vertex     shift+drag: push/pull     ctrl+click: pin / unpin     right-click a handle: remove\n"
-    "S then drag a box: group the vertices inside (they move together)     R: reset     C: clear handles\n"
-    "drag on the background: rotate     wheel: zoom     middle-drag: pan"
+    "drag: move a vertex     shift+drag: push/pull     ctrl+click: pin / unpin     right-click or X near a handle: remove it\n"
+    "S then drag a box: group the vertices inside (they move together)     R: reset the shape     C: clear handles     V: reset the view\n"
+    "drag on the background: turn around z / tilt     wheel: zoom     middle-drag: pan"
 )
+HANDLE_RADIUS_PIXELS = 22
 COLORS = {"moving": (255, 140, 0), "group": (0, 170, 120), "pinned": (30, 80, 220)}
 
 
@@ -36,13 +37,16 @@ class DeformWindow:
         lines = np.column_stack([np.full(len(session.mesh.stitch_lines), 2), session.mesh.stitch_lines]).ravel()
         self.stitches = pv.PolyData(positions.copy(), lines=lines)
         self.plotter.add_mesh(self.stitches, color="#1b2a41", line_width=3, pickable=False, name="stitches")
+        edge = float(np.linalg.norm(positions[session.mesh.faces[0, 0]] - positions[session.mesh.faces[0, 1]]))
+        self._sphere = pv.Sphere(radius=0.6 * edge, theta_resolution=16, phi_resolution=16)
         self.handles = pv.PolyData(np.zeros((1, 3)))
         self.handles["rgb"] = np.array([COLORS["moving"]], dtype=np.uint8)
-        self.handle_actor = self.plotter.add_mesh(self.handles, scalars="rgb", rgb=True, point_size=16, render_points_as_spheres=True, pickable=False, name="handles")
+        self.handle_actor = self.plotter.add_mesh(self._glyphs(), scalars="rgb", rgb=True, pickable=False, smooth_shading=True, name="handles")
         self.handle_actor.SetVisibility(False)
         self.plotter.add_text(HELP, position="upper_left", font_size=8, color="#333333", name="help")
         self.status = self.plotter.add_text("", position="lower_left", font_size=9, color="#333333", name="status")
         self.plotter.show_axes()
+        self.plotter.enable_terrain_style(mouse_wheel_zooms=True)  # left-right turns around the vertical z axis, up-down tilts; no roll
         self._box_actor = self._make_box_actor()
         self.plotter.add_actor(self._box_actor, name="box", reset_camera=False, pickable=False)
         self.reset_camera()
@@ -60,6 +64,15 @@ class DeformWindow:
         self.plotter.add_key_event("r", self.reset)
         self.plotter.add_key_event("c", self.clear_handles)
         self.plotter.add_key_event("s", self.toggle_select_mode)
+        self.plotter.add_key_event("v", self.reset_camera)
+        self.plotter.add_key_event("x", self.remove_handle_under_cursor)
+        self.plotter.add_key_event("Delete", self.remove_handle_under_cursor)
+        self._view_button = self.plotter.add_checkbox_button_widget(self._reset_view_button, value=False, position=(15, 15), size=34, border_size=3, color_on="#1b2a41", color_off="#c9d3e0")
+        self.plotter.add_text("reset view", position=(58, 24), font_size=10, color="#333333", name="view button text")
+        self._bending_slider = self.plotter.add_slider_widget(
+            lambda value: (self.session.set_bending(float(value)), self.refresh()), (0.0, 20.0), value=self.session.arap.bending,
+            title="bending stiffness", pointa=(0.62, 0.07), pointb=(0.97, 0.07), fmt="%.1f", title_height=0.02, style="modern",
+        )
         self.refresh()
 
     # ---- operations ----
@@ -74,6 +87,21 @@ class DeformWindow:
     def toggle_select_mode(self) -> None:
         self.select_mode = not self.select_mode
         self.refresh()
+
+    def _reset_view_button(self, _state) -> None:
+        self.reset_camera()
+        self._view_button.GetRepresentation().SetState(0)  # a button, not a switch: it springs back
+
+    def _glyphs(self) -> pv.PolyData:
+        """The handle markers: a sphere at every handle (3D, so the surface cannot hide them)."""
+        return self.handles.glyph(geom=self._sphere, scale=False, orient=False)
+
+    def remove_handle_under_cursor(self) -> None:
+        x, y = self.interactor.GetEventPosition()
+        vertex = self._nearest_handle(x, y)
+        if vertex is not None:
+            self.session.remove(vertex)
+            self.refresh()
 
     def reset_camera(self) -> None:
         lo, hi = self.session.mesh.vertices.min(0), self.session.mesh.vertices.max(0)
@@ -91,6 +119,7 @@ class DeformWindow:
             kinds = ["pinned" if handles[v].pinned else "group" if handles[v].group is not None else "moving" for v in vertices]
             self.handles.points = positions[vertices]
             self.handles["rgb"] = np.array([COLORS[k] for k in kinds], dtype=np.uint8)
+            self.handle_actor.GetMapper().SetInputData(self._glyphs())
         self.handle_actor.SetVisibility(bool(handles))
         mode = "SELECT: drag a box around the vertices to group   " if self.select_mode else ""
         self.status.SetText(2, f"{mode}handles: {len(handles)}   (pinned: {sum(h.pinned for h in handles.values())})")
@@ -110,6 +139,16 @@ class DeformWindow:
         corners = self.session.mesh.faces[picker.GetCellId()]
         distances = np.linalg.norm(self.session.positions[corners] - np.array(picker.GetPickPosition()), axis=1)
         return int(corners[np.argmin(distances)])
+
+    def _nearest_handle(self, x: float, y: float) -> int | None:
+        """The handle whose marker is within a few pixels of the display point (x, y), if any."""
+        vertices = sorted(self.session.handles)
+        if not vertices:
+            return None
+        screen = np.array([self._world_to_display(self.session.positions[v])[:2] for v in vertices])
+        distance = np.linalg.norm(screen - np.array([x, y]), axis=1)
+        nearest = int(np.argmin(distance))
+        return vertices[nearest] if distance[nearest] <= HANDLE_RADIUS_PIXELS else None
 
     def _display_to_world(self, x: float, y: float, depth: float) -> np.ndarray:
         renderer = self.plotter.renderer
@@ -170,9 +209,11 @@ class DeformWindow:
             self._set_box(self._box, self._box)
             self._box_actor.SetVisibility(True)
             return
-        vertex = self._pick_vertex(x, y)
+        vertex = self._nearest_handle(x, y)
         if vertex is None:
-            self.style.OnLeftButtonDown()  # the background: rotate the camera
+            vertex = self._pick_vertex(x, y)
+        if vertex is None:
+            self.style.OnLeftButtonDown()  # the background: turn the camera
         elif interactor.GetControlKey():
             self.session.toggle_pin(vertex)
             self.refresh()
@@ -220,8 +261,8 @@ class DeformWindow:
 
     def _right_press(self, _style, _event) -> None:
         interactor = self.interactor
-        vertex = self._pick_vertex(*interactor.GetEventPosition())
-        if vertex is not None and vertex in self.session.handles:
+        vertex = self._nearest_handle(*interactor.GetEventPosition())
+        if vertex is not None:
             self.session.remove(vertex)
             self.refresh()
         else:

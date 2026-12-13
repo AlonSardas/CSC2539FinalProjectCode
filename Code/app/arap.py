@@ -11,9 +11,14 @@ class Arap:
     the edges the energy is  sum_triangles sum_{i in triangle} sum_{edges} w |e' - R_i e|^2  (e: rest edge, e': deformed).
     Local step: the best R_i per vertex (polar decomposition of a 3 x 3 matrix). Global step: a sparse linear solve for the
     positions with the constrained vertices held fixed; the system is factored once per set of constrained vertices.
+
+    ARAP keeps lengths and areas but bending costs nothing, so it allows sharp creases. `bending` adds a thin-plate term
+    bending * sum_{interior vertices} |(L x)_i|^2 / M_i  (L: cotangent Laplacian of the rest mesh, M: the vertex areas),
+    which penalizes the mean curvature of the surface and is zero for the flat rest sheet and for rigid motions of it.
+    It is quadratic, so the global step stays one linear solve. `bending` has the unit of a length squared.
     """
 
-    def __init__(self, vertices: np.ndarray, faces: np.ndarray):
+    def __init__(self, vertices: np.ndarray, faces: np.ndarray, bending: float = 0.0):
         V, F = np.asarray(vertices, dtype=float), np.asarray(faces)
         self.n, self.faces = len(V), F
         m = len(F)
@@ -32,6 +37,29 @@ class Arap:
         self.edge_sum = sp.coo_matrix((np.concatenate([np.ones(3 * m), -np.ones(3 * m)]), (np.concatenate([j, k]), np.concatenate([edge_ids, edge_ids]))),
                                       shape=(self.n, 3 * m)).tocsr()
         self.fixed = np.array([], dtype=int)
+        self._bending_matrix = self._thin_plate_matrix(V, F)
+        self.bending = bending
+        self.system = (self.laplacian + bending * self._bending_matrix).tocsr()
+
+    def _thin_plate_matrix(self, V: np.ndarray, F: np.ndarray) -> sp.csr_matrix:
+        """L^T M^-1 L restricted to the interior vertices (the vertices not on a border edge)."""
+        edges = np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1)
+        unique, count = np.unique(edges, axis=0, return_counts=True)
+        on_border = np.zeros(self.n, dtype=bool)
+        on_border[unique[count == 1].ravel()] = True
+        corners = V[F]
+        area = 0.5 * np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1)
+        mass = np.asarray(self.vertex_of_triangle @ (area / 3)).ravel()
+        interior = np.flatnonzero(~on_border)
+        rows = (self.laplacian / 3)[interior]  # the Laplacian with the plain cotangent weights
+        return (rows.T @ sp.diags(1.0 / mass[interior]) @ rows).tocsr()
+
+    def set_bending(self, bending: float) -> None:
+        """Change the bending stiffness (refactors the global system if vertices are constrained)."""
+        self.bending = bending
+        self.system = (self.laplacian + bending * self._bending_matrix).tocsr()
+        if len(self.fixed):
+            self.set_fixed(self.fixed)
 
     def set_fixed(self, vertices) -> None:
         """Choose the constrained vertices (at least one) and factor the global system for them."""
@@ -40,8 +68,8 @@ class Arap:
             raise ValueError("ARAP needs at least one constrained vertex")
         unknown = np.setdiff1d(np.arange(self.n), fixed)
         self.fixed, self.unknown = fixed, unknown
-        self._lu = splu(self.laplacian[unknown][:, unknown].tocsc()) if len(unknown) else None
-        self._to_fixed = self.laplacian[unknown][:, fixed]
+        self._lu = splu(self.system[unknown][:, unknown].tocsc()) if len(unknown) else None
+        self._to_fixed = self.system[unknown][:, fixed]
 
     def rotations(self, positions: np.ndarray) -> np.ndarray:
         """The best rotation of every vertex for the deformed positions: (n, 3, 3)."""
