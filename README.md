@@ -55,7 +55,7 @@ A flat 10 x 10 stitch sheet (every stitch meshed 2 x 2, `--refine 5` for 5 x 5) 
 Open it from any folder with the venv active:
 
 ```bash
-python -m neuralstitches.app.deform_app            # --stitches NX NY, --stitch-size DX DY, --refine N, --bending B, --anchors N
+python -m neuralstitches.app.deform_app            # --run RUN_FOLDER (default: the 4096-point decay run), --flat, --refine N, --bending B, --anchors N
 ```
 
 The sheet starts held by 5 blue anchors on each outer edge (16 in all, which also removes the rigid motions of the sheet); `--anchors 0` starts without. Anchors are ordinary handles: drag them, remove them, add more. The buttons are in the toolbar at the top right; the **Help** button lists all the controls: drag a vertex to move it (it stays a handle, an orange marker), shift+drag pushes or pulls along the view, ctrl+click adds an anchor, right-click or `X` removes a handle, `S` then drag a box groups vertices, **Anchors** (key `L`) puts the default anchors back or removes them, **Align** (`A`) moves the whole shape rigidly back into the frame of the rest sheet, **Reset view** (`V`), **Reset shape** (`R`), **Group handles** (`S`, then drag a box around the handles to move together), and a slider sets the bending stiffness (0 is plain ARAP, where creases are free).

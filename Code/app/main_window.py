@@ -1,8 +1,15 @@
 from pyvistaqt import QtInteractor
 from qtpy import QtCore, QtGui, QtWidgets
 
+import numpy as np
+
+from neuralstitches.app.backprop import PatternUpdate
+from neuralstitches.app.pattern_view import PatternView
+from neuralstitches.app.prediction_view import PredictionView
 from neuralstitches.app.session import DeformSession
 from neuralstitches.app.view import SurfaceView
+
+ABOVE, BELOW = "#ff9f1c", "#8e44ad"  # the colours of the stitch values above +1 and below -1
 
 STYLE = """
 QToolBar { spacing: 8px; padding: 8px; background: #f3f6fa; border-bottom: 1px solid #d5dde8; }
@@ -41,15 +48,59 @@ HELP_HTML = """
 class MainWindow(QtWidgets.QMainWindow):
     """The Qt window of the deformation app: the 3D view in the middle, the buttons and the bending slider in a toolbar at the top right."""
 
-    def __init__(self, session: DeformSession):
+    def __init__(self, session: DeformSession, pattern: np.ndarray, stitch_size: tuple[float, float] = (1.4, 1.2), update: PatternUpdate | None = None):
         super().__init__()
         self.setWindowTitle("Deformation app")
         self.resize(1300, 900)
         self.setStyleSheet(STYLE)
         self.plotter = QtInteractor(self)
-        self.setCentralWidget(self.plotter.interactor)
+        self.pattern = np.asarray(pattern, dtype=float)
+        self.gradient_view = None
+        self.prediction_view = None
         self.view = SurfaceView(session, self.plotter)
         self.view.changed.append(self._sync)
+        if update is None:  # no network, so nothing to send backwards: just the 3D view
+            self.setCentralWidget(self.plotter.interactor)
+        else:
+            # on the left: the pattern that gives the surface the user made (to first order)
+            left = QtWidgets.QWidget()
+            left_layout = QtWidgets.QVBoxLayout(left)
+            title = QtWidgets.QLabel("Suggested pattern")
+            title.setStyleSheet("font-size: 15px; font-weight: 600;")
+            left_layout.addWidget(title)
+            self.gradient_view = PatternView(self.pattern, stitch_size)  # the pattern's colours, fixed from -1 to +1
+            self.gradient_view.outside_colors = (ABOVE, BELOW)
+            left_layout.addWidget(self.gradient_view, 1)
+            self.range_label = QtWidgets.QLabel()
+            self.range_label.setStyleSheet("font-size: 14px; font-weight: 600;")
+            self.range_label.setWordWrap(True)
+            left_layout.addWidget(self.range_label)
+            # on the right: the surface you edit (top) and what the network predicts for the suggested pattern (bottom)
+            self.bottom_plotter = QtInteractor(self)
+            self.prediction_view = PredictionView(self.bottom_plotter, session.mesh, update.prediction, self.plotter.renderer.camera)
+            top_box, bottom_box = QtWidgets.QWidget(), QtWidgets.QWidget()
+            top_layout, bottom_layout = QtWidgets.QVBoxLayout(top_box), QtWidgets.QVBoxLayout(bottom_box)
+            top_label = QtWidgets.QLabel("Your surface  (edited by hand)")
+            top_label.setStyleSheet("font-size: 15px; font-weight: 600;")
+            self.prediction_label = QtWidgets.QLabel()
+            self.prediction_label.setStyleSheet("font-size: 14px; font-weight: 600;")
+            self.prediction_label.setWordWrap(True)
+            top_layout.addWidget(top_label)
+            top_layout.addWidget(self.plotter.interactor, 1)
+            bottom_layout.addWidget(self.prediction_label)
+            bottom_layout.addWidget(self.bottom_plotter.interactor, 1)
+            right = QtWidgets.QSplitter(QtCore.Qt.Vertical)
+            right.addWidget(top_box)
+            right.addWidget(bottom_box)
+            right.setSizes([520, 380])
+            splitter = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
+            splitter.addWidget(left)
+            splitter.addWidget(right)
+            splitter.setSizes([430, 870])
+            splitter.setStretchFactor(1, 1)
+            self.setCentralWidget(splitter)
+            update.listeners.append(self._show_update)
+            self._show_update(update)
 
         self.help_dialog = QtWidgets.QDialog(self)
         self.help_dialog.setWindowTitle("Help")
@@ -102,6 +153,30 @@ class MainWindow(QtWidgets.QMainWindow):
         bar.addWidget(self.slider_label)
         self._sync()
 
+    def _show_update(self, update: PatternUpdate) -> None:
+        """Colour the heatmap with the suggested pattern: the start pattern plus the summed changes (blue: purl, red: knit)."""
+        suggested = update.suggested
+        outside = np.abs(suggested) > 1.0 + 1e-9  # a pattern value must stay within -1 ... +1
+        self.gradient_view.set_pattern(suggested, marks=outside)
+        fit = update.fit
+        explained = "" if fit is None else f"\nthe pattern can reproduce {100 * fit:.0f}% of your deformation (to first order)"
+        if outside.any():
+            self.range_label.setText(f"\u2717  {int(outside.sum())} of {outside.size} stitches are outside -1 ... +1 (marked X; orange: above +1, purple: below -1){explained}")
+            self.range_label.setStyleSheet("font-size: 14px; font-weight: 600; color: #c0392b;")
+        else:
+            self.range_label.setText(f"\u2713  all the stitch values are within -1 ... +1{explained}")
+            self.range_label.setStyleSheet("font-size: 14px; font-weight: 600; color: #1e8449;")
+        actual = update.actual_fit
+        if actual is not None:
+            distance = float(np.sqrt(((update.prediction - self.view.session.positions) ** 2).sum(1).mean()))
+            self.prediction_label.setText(
+                f"Network prediction for the suggested pattern   |   reproduces {100 * actual:.0f}% of your deformation "
+                f"(the linear estimate said {100 * fit:.0f}%)   |   rms distance to your surface {distance:.3f}"
+            )
+        else:
+            self.prediction_label.setText("Network prediction for the suggested pattern   |   the same as your surface until you change something")
+        self.prediction_view.set_positions(update.prediction)
+
     def _toggle_help(self) -> None:
         self.help_dialog.setVisible(self.actions["help"].isChecked())
 
@@ -122,4 +197,6 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def closeEvent(self, event) -> None:
         self.plotter.close()
+        if self.prediction_view is not None:
+            self.bottom_plotter.close()
         super().closeEvent(event)

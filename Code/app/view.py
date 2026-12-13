@@ -8,6 +8,8 @@ from neuralstitches.app.session import DeformSession
 
 COLORS = {"moving": (255, 140, 0), "group": (0, 170, 120), "pinned": (30, 80, 220)}
 HANDLE_RADIUS_PIXELS = 22
+PYVISTA_KEYS = ("q", "v", "b", "C", "Up", "Down", "plus", "minus")
+CAMERA_DISTANCE = 1.4  # how far the start view is, in sizes of the sheet (1 would fill the view)
 
 
 class SurfaceView:
@@ -41,6 +43,8 @@ class SurfaceView:
         self.handle_actor.SetVisibility(False)
         self.plotter.show_axes()
         self.plotter.enable_terrain_style(mouse_wheel_zooms=True)  # left-right turns around the vertical z axis, up-down tilts; no roll
+        for key in PYVISTA_KEYS:  # pyvista's own key bindings (q closes the window, v changes the view) are not wanted
+            self.plotter.clear_events_for_key(key)
         self._box_actor = self._make_box_actor()
         self.plotter.add_actor(self._box_actor, name="box", reset_camera=False, pickable=False)
         self.reset_camera()
@@ -84,7 +88,7 @@ class SurfaceView:
     def reset_camera(self) -> None:
         lo, hi = self.session.mesh.vertices.min(0), self.session.mesh.vertices.max(0)
         center, size = (lo + hi) / 2, float(np.linalg.norm(hi - lo))
-        self.plotter.camera_position = [tuple(center + size * np.array([0.0, -0.9, 0.8])), tuple(center), (0, 0, 1)]
+        self.plotter.camera_position = [tuple(center + CAMERA_DISTANCE * size * np.array([0.0, -0.9, 0.8])), tuple(center), (0, 0, 1)]
         self.plotter.render()
 
     def refresh(self) -> None:

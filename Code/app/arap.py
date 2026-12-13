@@ -13,8 +13,9 @@ class Arap:
     positions with the constrained vertices held fixed; the system is factored once per set of constrained vertices.
 
     ARAP keeps lengths and areas but bending costs nothing, so it allows sharp creases. `bending` adds a thin-plate term
-    bending * sum_{interior vertices} |(L x)_i|^2 / M_i  (L: cotangent Laplacian of the rest mesh, M: the vertex areas),
-    which penalizes the mean curvature of the surface and is zero for the flat rest sheet and for rigid motions of it.
+    bending * sum_{interior vertices} |(L x)_i - (L x0)_i|^2 / M_i  (L: cotangent Laplacian of the rest mesh, M: the vertex areas),
+    which penalizes the change of the mean curvature of the surface from that of the rest shape (for a flat rest sheet: the
+    curvature itself), so the rest shape costs nothing, curved or flat.
     It is quadratic, so the global step stays one linear solve. `bending` has the unit of a length squared.
     """
 
@@ -38,6 +39,7 @@ class Arap:
                                       shape=(self.n, 3 * m)).tocsr()
         self.fixed = np.array([], dtype=int)
         self._bending_matrix = self._thin_plate_matrix(V, F)
+        self._rest = V
         self.bending = bending
         self.system = (self.laplacian + bending * self._bending_matrix).tocsr()
 
@@ -90,7 +92,7 @@ class Arap:
         for _ in range(iterations):
             R = self.rotations(positions)
             target = np.einsum("fab,ftb->fta", R[self.faces].mean(axis=1), self.rest_edges)  # the triangle's mean rotation applied to its edges
-            rhs = self.edge_sum @ (3 * self.weights[..., None] * target).reshape(-1, 3)
+            rhs = self.edge_sum @ (3 * self.weights[..., None] * target).reshape(-1, 3) + self.bending * (self._bending_matrix @ self._rest)
             positions[self.unknown] = self._lu.solve(rhs[self.unknown] - self._to_fixed @ fixed_positions)
         return positions
 

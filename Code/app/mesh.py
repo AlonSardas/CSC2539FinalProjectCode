@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -12,6 +12,7 @@ class GridMesh:
     stitch_lines:  (k, 2) vertex pairs: the mesh edges that lie on the borders between stitches
     boundary:      the vertices on the four outer edges of the sheet
     edges:         the four outer edges, each the vertex indices in order along the edge
+    parameters:    (n, 2) the (x, y) of every vertex on the flat sheet: the parameters of the network, whatever the positions are
     """
 
     vertices: np.ndarray
@@ -19,6 +20,11 @@ class GridMesh:
     stitch_lines: np.ndarray
     boundary: np.ndarray
     edges: tuple
+    parameters: np.ndarray
+
+    def with_positions(self, positions: np.ndarray) -> "GridMesh":
+        """The same mesh with the vertices somewhere else (for example on the surface that a network predicts)."""
+        return replace(self, vertices=np.asarray(positions, dtype=float).copy())
 
     def anchor_vertices(self, per_edge: int) -> np.ndarray:
         """per_edge evenly spaced vertices on every outer edge, the corners included (they belong to two edges)."""
@@ -46,4 +52,4 @@ def grid_mesh(stitches: tuple[int, int] = (10, 10), stitch_size: tuple[float, fl
     vertical = [np.stack([index[:-1, column], index[1:, column]], axis=1) for column in range(0, nx + 1, refine)]
     horizontal = [np.stack([index[row, :-1], index[row, 1:]], axis=1) for row in range(0, ny + 1, refine)]
     edges = (index[0], index[:, -1], index[-1], index[:, 0])
-    return GridMesh(vertices, faces, np.concatenate(vertical + horizontal), np.unique(np.concatenate(edges)), edges)
+    return GridMesh(vertices, faces, np.concatenate(vertical + horizontal), np.unique(np.concatenate(edges)), edges, vertices[:, :2].copy())
