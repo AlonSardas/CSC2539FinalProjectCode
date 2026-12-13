@@ -2,7 +2,7 @@ import torch
 
 from neuralstitches.energy import KnitShellMaterial
 from neuralstitches.pattern_fields import sample_field_patterns
-from neuralstitches.random_patterns import evaluate_energies, train_on_random_patterns
+from neuralstitches.random_patterns import cosine_lr, evaluate_energies, train_on_random_patterns
 
 
 def test_trains_on_a_stream_of_patterns_and_calls_the_snapshot_hook():
@@ -30,3 +30,15 @@ def test_evaluate_energies_one_value_per_pattern_independent_of_the_chunking():
     b = evaluate_energies(material, model, patterns, xy, chunk=5)
     assert len(a) == 5
     assert torch.allclose(torch.tensor(a), torch.tensor(b), rtol=1e-4)
+
+
+def test_cosine_lr_decays_smoothly_from_the_start_value_to_the_final_value():
+    rates = [cosine_lr(step, 101, 1e-2, 1e-4) for step in range(101)]
+    assert rates[0] == 1e-2 and abs(rates[-1] - 1e-4) < 1e-12
+    assert abs(rates[50] - (1e-2 + 1e-4) / 2) < 1e-12  # halfway: the mean of the two
+    assert all(a >= b for a, b in zip(rates, rates[1:]))  # never increases
+
+
+def test_training_with_a_decaying_learning_rate_runs():
+    _, history = train_on_random_patterns(KnitShellMaterial(), n_steps=5, n_patterns=2, n_points=16, size=(3, 3), lr_final=1e-4, log_every=1000)
+    assert len(history) == 5

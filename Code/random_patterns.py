@@ -1,3 +1,4 @@
+import math
 import time
 
 import torch
@@ -8,12 +9,19 @@ from neuralstitches.pattern_fields import sample_field_pattern
 from neuralstitches.utils.ioutils import log_progress
 
 
+def cosine_lr(step: int, n_steps: int, lr: float, lr_final: float) -> float:
+    """The learning rate at `step` (0 .. n_steps - 1): a cosine decay from lr to lr_final over the run."""
+    fraction = step / max(n_steps - 1, 1)
+    return lr_final + 0.5 * (lr - lr_final) * (1 + math.cos(math.pi * fraction))
+
+
 def train_on_random_patterns(
     knit_energy: KnitShellMaterial,
     n_steps: int = 20000,
     n_patterns: int = 8,
     n_points: int = 4096,
     lr: float = 1e-2,
+    lr_final: float | None = None,
     seed: int = 0,
     size: tuple[int, int] = (10, 10),
     xy_init_scale: float = 10.0,
@@ -29,6 +37,7 @@ def train_on_random_patterns(
     pattern twice. A ready-made model can be given (default: a new network whose first-layer weights of
     the x, y inputs are multiplied by `xy_init_scale`). With snapshot_every > 0, on_snapshot(step, model,
     history) is called at the start and every that many steps.
+    The learning rate is constant (lr), or with lr_final it decays smoothly from lr to lr_final over the run (cosine).
     Returns the trained model and the history: the mean energy of the batch at each step.
     """
     Ny, Nx = size
@@ -54,6 +63,9 @@ def train_on_random_patterns(
         patterns = torch.stack([sample_field_pattern(Ny, Nx, generator=generator) for _ in range(n_patterns)])
         patterns = patterns.to(device=device, dtype=torch.get_default_dtype())
         xy = engine.draw(n_points, dtype=torch.get_default_dtype()).to(device) * domain_size
+        if lr_final is not None:
+            for group in optimizer.param_groups:
+                group["lr"] = cosine_lr(step, n_steps, lr, lr_final)
         optimizer.zero_grad()
         loss = knit_energy.compute_total_energies(model, xy, patterns).mean()
         loss.backward()

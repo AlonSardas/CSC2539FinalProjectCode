@@ -46,7 +46,7 @@ def main(args):
         print(f"snapshot step {step}", flush=True)
 
     model, history = train_on_random_patterns(
-        material, n_steps=args.steps, n_patterns=args.patterns_per_step, n_points=args.points, lr=args.lr, seed=args.seed,
+        material, n_steps=args.steps, n_patterns=args.patterns_per_step, n_points=args.points, lr=args.lr, lr_final=args.lr_final, seed=args.seed,
         size=(args.size, args.size), xy_init_scale=args.xy_init_scale, snapshot_every=args.snapshot_every, on_snapshot=on_snapshot,
     )
     if not args.snapshot_every or args.steps % args.snapshot_every:
@@ -66,7 +66,8 @@ if __name__ == "__main__":
     parser.add_argument("--steps", type=int, default=20000)
     parser.add_argument("--patterns-per-step", type=int, default=8, help="new random patterns in every step")
     parser.add_argument("--points", type=int, default=4096, help="Sobol points per step, shared by the patterns")
-    parser.add_argument("--lr", type=float, default=1e-2)
+    parser.add_argument("--lr", type=float, default=1e-2, help="the learning rate at the start")
+    parser.add_argument("--lr-final", type=float, default=1e-4, help="the learning rate at the end: it decays smoothly (cosine) from --lr to this; pass the same value as --lr for a constant one")
     parser.add_argument("--xy-init-scale", type=float, default=10.0, help="extra factor on the initial first-layer weights of the x, y inputs")
     parser.add_argument("--snapshot-every", type=int, default=1000)
     parser.add_argument("--threads", type=int, default=1, help="torch CPU threads (the pattern generation is tiny: 1 is fastest)")
