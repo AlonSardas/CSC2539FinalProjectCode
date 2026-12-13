@@ -1,48 +1,57 @@
 # Project notes
 
-Status as of 2026-12-12. Squiggles pattern, Niu's parameters (Y=1, ν=0.4, h=0.5, dx=1.4, dy=1.2).
+Status as of 2026-12-12. Niu's parameters: Y=1, ν=0.4, h=0.5, stitch size dx=1.4, dy=1.2. Network: MLP, 3×50, GELU.
 
-## Settled
+## Settled (one pattern, the squiggles)
 
 - **Energy:** matches Niu's functional (formulas and constants checked against their code). On their final shape ours gives about 2.29 against their 2.149; the gap is probably discretization.
 - **Sign convention:** K = +1, P = −1, with b0 = −κ·diag(s, −s), following Niu's code. The energy is exactly mirror-symmetric: E(R; κ) = E(mirror(R); −κ).
-- **Network:** the (x, y)-only MLP (3×50, GELU) can represent Niu's folded shape (1% fit error).
+- **Network:** the (x, y)-only MLP can represent Niu's folded shape (1% fit error).
 - **Optimizer:** Adam folds, L-BFGS does not.
-  - Adam, no ramp, 1500 steps, κ=+1, 4096-point-equivalent fresh Sobol batches of 512: all 5 seeds fold (energy 2.27 to 2.31, mean 2.29).
-  - Adam at κ=−1, seed 3: energy 2.257, the same as κ=+1. One run; judged from the energy only, fold not measured.
+  - Adam, no ramp, 1500 steps, κ=+1, 512 fresh Sobol points per step: all 5 seeds fold (energy 2.27 to 2.31, mean 2.29). κ=−1, seed 3: energy 2.257, the same.
   - L-BFGS, 100 epochs, 3 seeds × both signs: energy 2.39 to 2.46, none folded.
-- **κ ramp:** not needed. With a 10-stage ramp the runs are slower to reach the same energy.
-- **Untested explanation for Adam vs L-BFGS:** Adam's fresh random points each step act like Niu's vertex noise.
+  - The κ ramp is not needed. Untested explanation for Adam vs L-BFGS: Adam's fresh random points each step act like Niu's vertex noise.
 
-## Open: whole pattern as network input
+## The whole pattern as network input (10×10)
 
-- With the 240-value pattern as input, Adam stays at energy 3.0 for 1500 steps.
-- After 300 local steps the output mean had drifted to uz ≈ −45 (xy-only: −1.1) with almost no shape variation. The energy has zero gradient on a constant offset, so nothing restores it.
-- Rescaling the first-layer x, y init (commit 636ef3b) did not fix it. First-layer gradients at init are the same size for pattern and x, y columns.
-- Next: fix the translation null mode (pin it, e.g. subtract the mean displacement, and/or a much smaller learning rate on the pattern columns). Test on the laptop for about 100 steps first.
+- With the pattern as input the network stayed flat at first (energy 3.0 on the 240-value squiggles, 1.25 on the 10×10 crop) while the output drifted by a huge constant. Penalties on the rigid modes (`--shift-weight`, `--tilt-weight`, `--spin-weight`) removed the drift but did not make it learn.
+- **What fixed it:** multiplying the first-layer weights of the x, y inputs by a further 10 at the start (`--xy-init-scale 10`, on top of the rescale by √(fan_in/2) and zero pattern columns). On the 10×10 crop, 5 seeds, 1500 steps: energy 0.904 to 0.923 against 0.865 to 0.872 for xy-only. A factor 3 was not enough. Not yet understood beyond "the x, y signal has to beat the many pattern weights in Adam's first steps".
+- Five fixed patterns at once (`patterns/predefined10X10`, 3000 steps): mean energy 0.937 against 1.284 for the flat sheet (diagonal 0.931, checker 0.918, halves 0.917, circle 0.965, anti-circle 0.954). The shapes keep "breathing" at the end because the learning rate is constant.
+
+## Random patterns: one network for many patterns
+
+- **Generator** (`neuralstitches.pattern_fields`): white noise blurred with Gaussian widths σx, σy ~ U(1, 3) cells, rescaled to mean 0 / std 1 and then to a random mean ~ U(−0.3, 0.3) and std ~ U(0.8, 1), then tanh. Values in (−1, 1); no hard threshold.
+- **Benchmark** (`random_patterns_benchmark.py`), made once: 10 patterns from seed 10000, each with its own xy-only network (3000 steps, 16384 points). `fields_10x10_n10_seed10000_kappa1_steps3000_pts16384`. Reference energies 0.208 to 0.365 (mean 0.279), about 65% of the flat sheet (mean 0.426).
+- **Training** (`random_patterns_train.py`): each step 8 new random patterns and shared Sobol points, one Adam step on the mean energy, 20,000 steps, lr 0.01. **Evaluation** is a separate step (`random_patterns_evaluate.py`): the gap of the network's energy on the benchmark patterns to the references, (network − reference) / reference.
+
+| run | mean gap, step 0 | best | step 20,000 |
+|---|---|---|---|
+| constant lr 0.01, 16384 points | 65.6% | 11.4% (step 6000) | 49.1% |
+| cosine decay 0.01 → 0.0001, 4096 points | 65.6% | 6.1% (the end) | 6.1% |
+
+- Constant lr: the gap plateaued at 11 to 13% from step 6000, then jumped to 53% between steps 14,000 and 15,000 and did not recover (cause not verified; probably one destabilizing step at the large learning rate).
+- With the smooth decay the gap falls steadily to 6.1%, no break (one run). Judged by eye on 4 benchmark patterns, the big network's surfaces look similar to the xy-only references. The comparison viewer is `random_patterns_compare_view.py`.
+- A 16384-point run with the decay was still running when this was written.
+- **Speed:** a step with 8 patterns × 4096 points takes about 55 ms on the GPU, 1.1 GB. The first test took 0.97 s per step because the pattern generation on the shared cluster's CPU used many threads (722 ms per step); `--threads 1` (now the default) fixed it. 16384 points per pattern: about 140 ms per step, 4.8 GB.
+
+## Open
+
+- **Shape distance:** the evaluation measures energy only. A per-pattern distance between the big network's surface and the reference's would back up "looks similar"; the two can sit in different local minima with similar energy.
+- **Hard patterns:** generalization to ±1 patterns like Niu's is untested.
+- **Capacity and roles:** a wider network (a departure from 3×50) and the pattern encoder with FiLM below.
+- **Later: inverse design.** Optimize a pattern through the trained network to match a target shape. The patterns the network trained on are soft, so the relaxation passes through values it has seen.
 
 ## Ideas (not implemented)
 
-- **Pattern encoder plus conditioning (FiLM).** The network takes only (x, y). A small encoder turns the whole pattern into a short code (about 8 to 16 numbers), and in each hidden layer the code scales and shifts the activations: `h -> gamma(code) * h + beta(code)`. With gamma = 1 and beta = 0 at init the net starts as the (x, y)-only net, and the pattern enters only by modulation, so the two inputs have different roles. Relevant for the goal of one network for many 10x10 patterns (the code is what changes from pattern to pattern). Related options: a hypernetwork (the code produces weights), Fourier features on (x, y) only.
+- **Pattern encoder plus conditioning (FiLM).** The network takes only (x, y). A small encoder turns the whole pattern into a short code (about 8 to 16 numbers), and in each hidden layer the code scales and shifts the activations: `h -> gamma(code) * h + beta(code)`. With gamma = 1 and beta = 0 at init the net starts as the (x, y)-only net, and the pattern enters only by modulation, so the two inputs have different roles. Related: a hypernetwork (the code produces weights), Fourier features on (x, y) only.
 
-## 10x10 target (single pattern first)
+## Where things are
 
-Pattern: `patterns/knit_10x10_squiggles_crop.txt` (flat energy 1.25). Goal: one network for many 10x10 patterns, after it learns one.
+Experiments are standalone scripts in `experiments/` (trainer + viewer pairs); shared code is in the package (`Code/`, imported as `neuralstitches`); `Code/utils` is generic. Runs make their own timestamped folder in `../Results/Runs`, benchmarks go in `../Results/Benchmarks`.
 
-- xy-only net, Adam 600 steps, seed 3: energy 0.92, z std 0.82 over the sheet.
-- Pattern-input net with the (x, y) columns at the (x, y)-only scale and zero pattern columns: stays flat (1.25). Penalties on mean displacement, mean normal and spin (`--shift-weight`, `--tilt-weight`, `--spin-weight`) remove the offset drift but do not unstick it.
-- Same net with the (x, y) first-layer columns multiplied by a further 10: energy 0.917, z std 1.07, like the xy-only net. By 3 it is not enough (1.26, drifts); by 3 with all weights doubled it also learns (0.973). One seed, not yet in the code.
-
-## Plan: one network for many 10x10 patterns
-
-Goal: the network takes (x, y) and a whole 10x10 pattern and outputs the folded shape for any pattern.
-
-**Joint, not sequential.** Each Adam step trains on a batch of patterns at once, with the loss averaged over the patterns. Training on one pattern until it relaxes and then on another makes the network forget the first, and it would not give one network for all patterns.
-
-1. **One pattern (in progress).** The 10x10 crop learns with (x, y) first-layer weights scaled by a further 10 (`--xy-init-scale 10`): energy 0.904 to 0.923 over 5 seeds against 0.865 to 0.872 for xy-only. Open: why the pattern net ends about 5% higher (shape or slow finish), and whether the factor transfers to other patterns.
-2. **Batched energy.** Points get their own pattern: `lookup_pattern` and the energy take (N, Ny, Nx) or one pattern per point. The forward pass already accepts a pattern per point. Check against the single-pattern energy.
-3. **Few fixed patterns.** The crop, its negative (mirror symmetry s -> -s), and a few Niu patterns cropped or tiled to 10x10. Train on 2, then 5, then 20, with the batch drawing the patterns at random each step.
-4. **Pattern sampler.** Structured random patterns: random blocks, stripes, bricks and checkerboards, random crops of Niu patterns with flips and shifts. Then thresholded Gaussian random fields with a random length scale. No iid random stitches (noisy, frustrated sheets).
-5. **Rigid modes per pattern.** The shift, tilt and spin penalties applied per pattern, since each pattern can drift to its own offset.
-6. **Evaluation.** Evaluation patterns (generated from a separate seed, never trained on). For each, the gap of the network's energy to the per-pattern optimum (what xy-only reaches, about 0.865 on the crop), in percent. Training patterns test fitting, evaluation patterns test generalization.
-7. **Later: inverse design.** Optimize a pattern through the trained network to match a target shape.
+| experiment | trainer | viewer |
+|---|---|---|
+| one pattern | `single_pattern_train.py` | `single_pattern_view.py`, `view_result.py`, `plot_history.py` |
+| fixed patterns | `predefined_train.py` | `predefined_view.py`, `predefined_plot_energy.py` |
+| random patterns | `random_patterns_benchmark.py`, `random_patterns_train.py`, `random_patterns_evaluate.py` | `random_patterns_benchmark_view.py`, `random_patterns_benchmark_plot.py`, `random_patterns_plot.py`, `random_patterns_compare_view.py` |
+| the generator | | `pattern_fields_view.py` |
