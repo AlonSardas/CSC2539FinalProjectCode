@@ -40,6 +40,7 @@ Status as of 2026-12-12. Niu's parameters: Y=1, ν=0.4, h=0.5, stitch size dx=1.
 - **Shape distance:** the evaluation measures energy only. A per-pattern distance between the big network's surface and the reference's would back up "looks similar"; the two can sit in different local minima with similar energy.
 - **Hard patterns:** generalization to ±1 patterns like Niu's is untested.
 - **Capacity and roles:** a wider network (a departure from 3×50) and the pattern encoder with FiLM below.
+- **Assumption for the app, for now:** the user keeps the anchors, so the sheet cannot move rigidly and the tracked field u is pure deformation. u is the change between what the user saw before and after each update (ARAP's few iterations per mouse move, as displayed), with no settling step and no removal of rigid motion. If anchors are removed or moved far, u would contain a rigid part; the fix then is to subtract the best rigid fit before sending u to the network.
 - **Later: inverse design.** Optimize a pattern through the trained network to match a target shape. The patterns the network trained on are soft, so the relaxation passes through values it has seen.
 
 ## Ideas (not implemented)
