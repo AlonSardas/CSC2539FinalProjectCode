@@ -31,6 +31,7 @@ def main(args):
     sys.stdout = Tee(sys.__stdout__, open(run_dir / "log.txt", "w"))
     print(f"run folder {run_dir}", flush=True)
 
+    torch.set_num_threads(args.threads)  # the random patterns are tiny CPU operations: many threads make each step ~15x slower on a shared machine
     torch.set_default_dtype(getattr(torch, args.dtype))
     torch.set_default_device(args.device)
     material = KnitShellMaterial(kappa=args.kappa)
@@ -68,6 +69,7 @@ if __name__ == "__main__":
     parser.add_argument("--lr", type=float, default=1e-2)
     parser.add_argument("--xy-init-scale", type=float, default=10.0, help="extra factor on the initial first-layer weights of the x, y inputs")
     parser.add_argument("--snapshot-every", type=int, default=1000)
+    parser.add_argument("--threads", type=int, default=1, help="torch CPU threads (the pattern generation is tiny: 1 is fastest)")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--dtype", choices=["float64", "float32"], default="float32")
     parser.add_argument("--seed", type=int, default=0, help="seed of the training patterns and points (keep it away from a benchmark's seed)")
