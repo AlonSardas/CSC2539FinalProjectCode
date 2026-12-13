@@ -2,7 +2,7 @@
 
 Needs the evaluation made by random_patterns_evaluate.py (the file  <run folder>/evaluation_<benchmark>.json).
 
-  python experiments/random_patterns_plot.py ../Results/Runs/<timestamp> [--benchmark <benchmark name>] [--png out.png]
+  python experiments/random_patterns_plot.py ../Results/Runs/<timestamp> [--benchmark <benchmark name>] [--max-step N] [--png out.png]
 
 Top: the mean energy of the training batches (random patterns, noisy), the energy on each evaluation pattern at the
 snapshots (thin lines) and their mean (thick), with each pattern's benchmark energy as a dotted line in the same colour
@@ -17,6 +17,7 @@ import matplotlib.pyplot as plt
 parser = argparse.ArgumentParser()
 parser.add_argument("run_dir")
 parser.add_argument("--benchmark", default=None, help="benchmark name (default: the only evaluation in the run folder)")
+parser.add_argument("--max-step", type=int, default=None, help="plot only the first N training steps")
 parser.add_argument("--png", default=None, help="write a screenshot instead of opening a window")
 args = parser.parse_args()
 
@@ -27,6 +28,9 @@ if len(files) != 1:
 evaluation = json.loads(files[0].read_text())
 history = json.loads((run_dir / "history.json").read_text())
 references = evaluation["references"]
+if args.max_step:
+    history = history[:args.max_step]
+    evaluation["snapshots"] = [s for s in evaluation["snapshots"] if s["step"] <= args.max_step]
 steps = [s["step"] for s in evaluation["snapshots"]]
 count = len(references)
 mean_reference = sum(references) / count
