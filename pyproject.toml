@@ -8,7 +8,7 @@ version = "1.0.0"
 description = "Inverse design of knit and purl stitches using neural fields (CSC2539 final project)"
 readme = "README.md"
 requires-python = "==3.14.*"
-dependencies = ["matplotlib==3.11.2", "scipy==1.18.1", "pyvista==0.49.3", "vtk==9.7.2"]
+dependencies = ["matplotlib==3.11.2", "scipy==1.18.1", "pyvista==0.49.3", "vtk==9.7.2", "pyvistaqt==0.14.1", "PyQt5==5.15.11"]
 
 # install with uv sync --extra laptop (CPU PyTorch) or --extra cluster (CUDA PyTorch)
 [project.optional-dependencies]

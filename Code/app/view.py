@@ -1,5 +1,4 @@
 import math
-import signal
 
 import numpy as np
 import pyvista as pv
@@ -7,85 +6,26 @@ import vtk
 
 from neuralstitches.app.session import DeformSession
 
-HELP_TEXT = """Deformation app
-
-MOUSE
-  drag a vertex          move it; it stays a handle (orange); the blue anchors can be dragged too
-  shift + drag           push / pull along the view direction
-  ctrl + click           add an anchor (blue, stays where it is); ctrl + click again removes it
-  right-click  or  X     remove the handle near the cursor (a group goes whole)
-  drag the background    turn around z (left-right), tilt (up-down)
-  wheel / middle drag    zoom / pan
-
-GROUPS
-  S, then drag a box     the vertices inside become a group (green) that moves together
-
-BUTTONS AND KEYS
-  Anchors (L)            put back the 5 anchors per outer edge (or take them all away)
-  Align (A)              move the whole shape rigidly back into the frame of the rest sheet
-  Reset view (V)         the starting camera
-  R                      reset the shape        C   clear the orange handles (anchors stay)
-  slider                 bending stiffness: 0 is plain ARAP (creases are free), higher is smoother
-  Help (H)               show or hide this panel"""
 COLORS = {"moving": (255, 140, 0), "group": (0, 170, 120), "pinned": (30, 80, 220)}
 HANDLE_RADIUS_PIXELS = 22
-INK = (0.11, 0.17, 0.25)
 
 
-class TextButton:
-    """A clickable text with a frame and a filled background, drawn in the window: it looks like a button, not a checkbox."""
+class SurfaceView:
+    """The 3D view of the deformation app: draws a DeformSession in a pyvista plotter and turns the mouse into its operations.
 
-    def __init__(self, plotter, text: str, row: int, callback, toggle: bool = False):
-        self.plotter, self.callback, self.toggle = plotter, callback, toggle
-        self.actor = vtk.vtkTextActor()
-        self.actor.SetInput(f"  {text}  ")
-        prop = self.actor.GetTextProperty()
-        prop.SetFontSize(15)
-        prop.SetBold(True)
-        prop.SetFrame(True)
-        prop.SetFrameWidth(2)
-        prop.SetFrameColor(*INK)
-        prop.SetBackgroundOpacity(1.0)
-        prop.SetJustificationToRight()
-        prop.SetVerticalJustificationToTop()
-        self.actor.GetPositionCoordinate().SetCoordinateSystemToNormalizedViewport()
-        self.actor.SetPosition(0.99, 0.985 - 0.052 * row)  # the top right corner, one button below the other
-        plotter.add_actor(self.actor, name=f"button {text}", reset_camera=False, pickable=False)
-        self.set_active(False)
-
-    def set_active(self, active: bool) -> None:
-        """A toggle button that is on is drawn dark."""
-        prop = self.actor.GetTextProperty()
-        prop.SetBackgroundColor(*(INK if active else (0.80, 0.85, 0.91)))
-        prop.SetColor(*((1.0, 1.0, 1.0) if active else INK))
-
-    def box(self) -> tuple[float, float, float, float]:
-        """The button on the screen: x0, x1, y0, y1 in pixels."""
-        box = [0.0, 0.0, 0.0, 0.0]
-        self.actor.GetBoundingBox(self.plotter.renderer, box)  # relative to the (justified) position of the text
-        anchor = self.actor.GetPositionCoordinate().GetComputedDisplayValue(self.plotter.renderer)
-        return anchor[0] + box[0], anchor[0] + box[1], anchor[1] + box[2], anchor[1] + box[3]
-
-    def contains(self, x: float, y: float) -> bool:
-        x0, x1, y0, y1 = self.box()
-        return x0 - 6 <= x <= x1 + 6 and y0 - 6 <= y <= y1 + 6
-
-
-class DeformWindow:
-    """The window of the deformation app: draws a DeformSession and turns the mouse into its operations.
-
-    The mouse handlers sit on the interactor style: VTK calls them instead of its own, and they pass the event on to
-    the camera controls whenever it is not meant for a handle or a button (a click on the background, for example).
+    The plotter can be a plain pyvista Plotter or a pyvistaqt QtInteractor in a Qt window. The mouse handlers sit on the
+    interactor style: VTK calls them instead of its own, and they pass the event on to the camera controls whenever it is not
+    meant for a handle (a click on the background, for example). `changed` holds callbacks that are called after every redraw.
     """
 
-    def __init__(self, session: DeformSession, off_screen: bool = False):
+    def __init__(self, session: DeformSession, plotter):
         self.session = session
+        self.changed = []
         self.select_mode = False
         self._dragging: int | None = None
         self._drag_origin: dict | None = None
         self._box: tuple[float, float] | None = None
-        self._button_down = False
-        self.plotter = pv.Plotter(off_screen=off_screen, window_size=(1200, 900))
+        self.plotter = plotter
         self.plotter.set_background("white")
         positions = session.positions
 
@@ -100,29 +40,9 @@ class DeformWindow:
         self.handle_actor.SetVisibility(False)
         self.plotter.show_axes()
         self.plotter.enable_terrain_style(mouse_wheel_zooms=True)  # left-right turns around the vertical z axis, up-down tilts; no roll
-        self.status = self._corner_text(0.01, 0.01, "left", "bottom", size=14)
-        self.help = self._corner_text(0.01, 0.99, "left", "top", size=14)
-        self.help.SetInput(HELP_TEXT)
-        self.help.GetTextProperty().SetFontFamilyToCourier()
-        self.help.GetTextProperty().SetBackgroundColor(1, 1, 1)
-        self.help.GetTextProperty().SetBackgroundOpacity(0.94)
-        self.help.GetTextProperty().SetFrame(True)
-        self.help.GetTextProperty().SetFrameColor(*INK)
-        self.help.SetVisibility(False)
         self._box_actor = self._make_box_actor()
         self.plotter.add_actor(self._box_actor, name="box", reset_camera=False, pickable=False)
         self.reset_camera()
-
-        self.buttons = {
-            "help": TextButton(self.plotter, "Help (H)", 0, self.toggle_help, toggle=True),
-            "anchors": TextButton(self.plotter, "Anchors (L)", 1, self.toggle_anchors, toggle=True),
-            "align": TextButton(self.plotter, "Align (A)", 2, self.align),
-            "view": TextButton(self.plotter, "Reset view (V)", 3, self.reset_camera),
-        }
-        self._bending_slider = self.plotter.add_slider_widget(
-            lambda value: (self.session.set_bending(float(value)), self.refresh()), (0.0, 20.0), value=self.session.arap.bending,
-            title="bending stiffness", pointa=(0.62, 0.07), pointb=(0.97, 0.07), fmt="%.1f", title_height=0.02, style="modern",
-        )
 
         self.interactor = self.plotter.iren.interactor
         self.style = self.interactor.GetInteractorStyle()
@@ -131,11 +51,6 @@ class DeformWindow:
             ("RightButtonPressEvent", self._right_press), ("MouseMoveEvent", self._mouse_move), ("CharEvent", self._char),
         ):
             self.style.AddObserver(event, handler)
-        for key, action in (
-            ("r", self.reset), ("c", self.clear_handles), ("s", self.toggle_select_mode), ("v", self.reset_camera), ("x", self.remove_handle_under_cursor),
-            ("Delete", self.remove_handle_under_cursor), ("h", self.toggle_help), ("l", self.toggle_anchors), ("a", self.align),
-        ):
-            self.plotter.add_key_event(key, action)
         self.refresh()
 
     # ---- operations ----
@@ -155,10 +70,9 @@ class DeformWindow:
         self.session.set_anchors(not self.session.has_anchors)
         self.refresh()
 
-    def toggle_help(self) -> None:
-        self.help.SetVisibility(not self.help.GetVisibility())
-        self.buttons["help"].set_active(bool(self.help.GetVisibility()))
-        self.plotter.render()
+    def set_bending(self, bending: float) -> None:
+        self.session.set_bending(bending)
+        self.refresh()
 
     def toggle_select_mode(self) -> None:
         self.select_mode = not self.select_mode
@@ -191,28 +105,9 @@ class DeformWindow:
             mapper.SetInputData(markers)
             mapper.SelectColorArray("rgb")
         self.handle_actor.SetVisibility(bool(handles))
-        self.buttons["anchors"].set_active(self.session.has_anchors)
-        mode = "SELECT: drag a box around the vertices to group   " if self.select_mode else ""
-        pinned = sum(h.pinned for h in handles.values())
-        self.status.SetInput(f"{mode}handles: {len(handles) - pinned}   pinned: {pinned}   (H: help)")
         self.plotter.render()
-
-    def show(self, screenshot: str | None = None) -> None:
-        signal.signal(signal.SIGINT, signal.SIG_DFL)  # Ctrl-C ends the process (and the window) at once: the VTK event loop does not run Python's handler
-        self.plotter.show(screenshot=screenshot)
-
-    # ---- helpers for the text in the window ----
-    def _corner_text(self, x: float, y: float, horizontal: str, vertical: str, size: int):
-        actor = vtk.vtkTextActor()
-        actor.GetPositionCoordinate().SetCoordinateSystemToNormalizedViewport()
-        actor.SetPosition(x, y)
-        prop = actor.GetTextProperty()
-        prop.SetFontSize(size)
-        prop.SetColor(*INK)
-        getattr(prop, f"SetJustificationTo{horizontal.capitalize()}")()
-        getattr(prop, f"SetVerticalJustificationTo{vertical.capitalize()}")()
-        self.plotter.add_actor(actor, name=f"text {horizontal} {vertical} {x}", reset_camera=False, pickable=False)
-        return actor
+        for callback in self.changed:
+            callback()
 
     # ---- picking and coordinates ----
     def _pick_vertex(self, x: float, y: float) -> int | None:
@@ -290,11 +185,6 @@ class DeformWindow:
     def _left_press(self, _style, _event) -> None:
         interactor = self.interactor
         x, y = interactor.GetEventPosition()
-        for button in self.buttons.values():
-            if button.contains(x, y):
-                self._button_down = True
-                button.callback()
-                return
         if self.select_mode:
             self._box = (x, y)
             self._set_box(self._box, self._box)
@@ -317,8 +207,6 @@ class DeformWindow:
     def _mouse_move(self, _style, _event) -> None:
         interactor = self.interactor
         x, y = interactor.GetEventPosition()
-        if self._button_down:
-            return
         if self._box is not None:
             self._set_box(self._box, (x, y))
             self.plotter.render()
@@ -338,9 +226,7 @@ class DeformWindow:
 
     def _left_release(self, _style, _event) -> None:
         interactor = self.interactor
-        if self._button_down:
-            self._button_down = False
-        elif self._box is not None:
+        if self._box is not None:
             x, y = interactor.GetEventPosition()
             inside = self._vertices_in_box(self._box, (x, y))
             self._box = None
@@ -355,9 +241,7 @@ class DeformWindow:
             self.style.OnLeftButtonUp()
 
     def _char(self, _style, _event) -> None:
-        """The keys of the app are not also given to VTK, whose defaults would, for example, reset the camera on R."""
-        if self.interactor.GetKeySym() not in ("r", "c", "s", "v", "x", "h", "l", "a", "Delete"):
-            self.style.OnChar()
+        """No key reaches VTK's own bindings (they would, for example, reset the camera on R): the keys are Qt actions."""
 
     def _right_press(self, _style, _event) -> None:
         vertex = self._nearest_handle(*self.interactor.GetEventPosition())

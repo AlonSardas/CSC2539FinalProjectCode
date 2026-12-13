@@ -26,7 +26,7 @@ class DeformSession:
     rest sheet (as the penalties of the training do).
     """
 
-    def __init__(self, mesh: GridMesh, iterations: int = 2, relax_iterations: int = 20, bending: float = 2.5, anchors: int = 0):
+    def __init__(self, mesh: GridMesh, iterations: int = 2, relax_iterations: int = 20, bending: float = 1.0, anchors: int = 0):
         self.mesh, self.iterations, self.relax_iterations = mesh, iterations, relax_iterations
         self.arap = Arap(mesh.vertices, mesh.faces, bending=bending)
         self.positions = mesh.vertices.copy()
