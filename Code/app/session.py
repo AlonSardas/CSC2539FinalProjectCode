@@ -69,11 +69,6 @@ class DeformSession:
         if len(self.anchor_vertices):
             self.set_anchors(True)
 
-    def clear_handles(self) -> None:
-        """Remove all the handles that are not pinned; the surface stays as it is."""
-        self.handles = {v: h for v, h in self.handles.items() if h.pinned}
-        self._drag = None
-
     def align(self) -> None:
         """Move the whole surface, rigidly, into the frame of the rest sheet: the same centre, the best-fitting orientation.
 
@@ -114,16 +109,27 @@ class DeformSession:
             self.handles[vertex] = Handle(self.positions[vertex].copy(), pinned=True)
             self._solve()
 
-    def select_group(self, vertices) -> None:
-        """Make the given vertices one group of handles, where they are (pinned vertices keep being pinned)."""
-        free = [int(v) for v in vertices if not (v in self.handles and self.handles[v].pinned)]
-        if not free:
-            return
+    def select_group(self, vertices) -> bool:
+        """Combine the handles among the given vertices into one group, which moves together; the vertices without a handle are ignored.
+
+        Returns False (and does nothing) when fewer than two of them are handles. The members become ordinary
+        handles (an anchor in the group is no longer pinned); a group left with a single handle is dissolved.
+        """
+        chosen = [int(v) for v in vertices if int(v) in self.handles]
+        if len(chosen) < 2:
+            return False
         group = self._next_group
         self._next_group += 1
-        for vertex in free:
-            self.handles[vertex] = Handle(self.positions[vertex].copy(), group=group)
-        self._solve()
+        for vertex in chosen:
+            self.handles[vertex].group, self.handles[vertex].pinned = group, False
+        sizes: dict[int, int] = {}
+        for handle in self.handles.values():
+            if handle.group is not None:
+                sizes[handle.group] = sizes.get(handle.group, 0) + 1
+        for handle in self.handles.values():
+            if handle.group is not None and sizes[handle.group] < 2:
+                handle.group = None
+        return True
 
     def remove(self, vertex: int) -> None:
         """Remove the handle of a vertex (the whole group if it belongs to one); the surface relaxes."""

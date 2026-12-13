@@ -27,13 +27,12 @@ HELP_HTML = """
 <tr><td>drag the background</td><td>turn around z (left-right), tilt (up-down)</td></tr>
 <tr><td>wheel / middle drag</td><td>zoom / pan</td></tr>
 <tr><td colspan="2"><b>Groups</b></td></tr>
-<tr><td>Group box (key S), then drag</td><td>the vertices inside the box become a group (green) that moves together</td></tr>
+<tr><td>Group handles (key S), then drag a box</td><td>the handles inside the box (anchors too) become a group (green) that moves together; right-click one to break the group up</td></tr>
 <tr><td colspan="2"><b>Buttons</b></td></tr>
 <tr><td>Anchors (key L)</td><td>put back the 5 anchors per outer edge, or take them all away</td></tr>
 <tr><td>Align (key A)</td><td>move the whole shape rigidly back into the frame of the rest sheet</td></tr>
 <tr><td>Reset view (key V)</td><td>the starting camera</td></tr>
 <tr><td>Reset shape (key R)</td><td>the flat sheet with the default anchors</td></tr>
-<tr><td>Clear handles (key C)</td><td>remove the orange handles (the anchors stay)</td></tr>
 <tr><td>Bending slider</td><td>0 is plain ARAP (creases are free); higher is smoother and stiffer</td></tr>
 </table>
 """
@@ -69,12 +68,11 @@ class MainWindow(QtWidgets.QMainWindow):
         spacer.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Preferred)
         bar.addWidget(spacer)  # everything after it sits at the right
         for name, label, shortcut, checkable, callback in (
-            ("group", "Group box", "S", True, self.view.toggle_select_mode),
+            ("group", "Group handles", "S", True, self.view.toggle_select_mode),
             ("anchors", "Anchors", "L", True, self.view.toggle_anchors),
             ("align", "Align", "A", False, self.view.align),
             ("view", "Reset view", "V", False, self.view.reset_camera),
             ("reset", "Reset shape", "R", False, self.view.reset),
-            ("clear", "Clear handles", "C", False, self.view.clear_handles),
             ("help", "Help", "H", True, self._toggle_help),
         ):
             action = QtWidgets.QAction(label, self)
@@ -119,8 +117,8 @@ class MainWindow(QtWidgets.QMainWindow):
             self.actions[name].blockSignals(False)
         handles = self.view.session.handles
         pinned = sum(h.pinned for h in handles.values())
-        mode = "GROUP BOX: drag a box around the vertices.   " if self.view.select_mode else ""
-        self.statusBar().showMessage(f"{mode}handles: {len(handles) - pinned}    anchors / pins: {pinned}")
+        mode = "GROUP HANDLES: drag a box around the handles to group.   " if self.view.select_mode else ""
+        self.statusBar().showMessage(f"{mode}{self.view.notice}   handles: {len(handles) - pinned}    anchors / pins: {pinned}".strip())
 
     def closeEvent(self, event) -> None:
         self.plotter.close()

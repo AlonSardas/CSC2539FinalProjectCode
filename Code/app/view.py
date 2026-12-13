@@ -21,6 +21,7 @@ class SurfaceView:
     def __init__(self, session: DeformSession, plotter):
         self.session = session
         self.changed = []
+        self.notice = ""  # a short message for the window to show, for example when a group could not be made
         self.select_mode = False
         self._dragging: int | None = None
         self._drag_origin: dict | None = None
@@ -56,10 +57,6 @@ class SurfaceView:
     # ---- operations ----
     def reset(self) -> None:
         self.session.reset()
-        self.refresh()
-
-    def clear_handles(self) -> None:
-        self.session.clear_handles()
         self.refresh()
 
     def align(self) -> None:
@@ -185,6 +182,7 @@ class SurfaceView:
     def _left_press(self, _style, _event) -> None:
         interactor = self.interactor
         x, y = interactor.GetEventPosition()
+        self.notice = ""
         if self.select_mode:
             self._box = (x, y)
             self._set_box(self._box, self._box)
@@ -232,7 +230,8 @@ class SurfaceView:
             self._box = None
             self._box_actor.SetVisibility(False)
             self.select_mode = False
-            self.session.select_group(inside)
+            made = self.session.select_group(inside)
+            self.notice = "" if made else "Group handles: the box needs at least two handles inside it"
             self.refresh()
         elif self._dragging is not None:
             self.session.end_drag()

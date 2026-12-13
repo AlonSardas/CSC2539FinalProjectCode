@@ -100,12 +100,15 @@ def test_session_drag_creates_a_handle_that_stays_and_the_surface_follows():
     assert session.begin_drag(0) and not session.handles[0].pinned  # a pinned handle can be dragged: it becomes an ordinary one
 
 
-def test_a_group_moves_together_by_the_same_translation():
+def test_a_group_of_handles_moves_together_by_the_same_translation():
     mesh = grid_mesh(stitches=(3, 3), refine=3)
     session = DeformSession(mesh)
     session.toggle_pin(0)
     members = [5, 6, 7]
-    session.select_group(members)
+    for vertex in members:
+        session.toggle_pin(vertex)
+    assert session.select_group(members + [40])  # vertex 40 has no handle: ignored
+    assert 40 not in session.handles and all(session.handles[v].group is not None and not session.handles[v].pinned for v in members)
     assert session.begin_drag(6)
     session.drag([0.0, 0.0, 2.0])
     session.end_drag()
@@ -113,6 +116,21 @@ def test_a_group_moves_together_by_the_same_translation():
         assert np.allclose(session.positions[vertex], mesh.vertices[vertex] + [0, 0, 2.0])
     session.remove(5)  # removing one member removes the whole group
     assert set(session.handles) == {0}
+
+
+def test_a_group_needs_two_handles_and_a_group_left_with_one_is_dissolved():
+    mesh = grid_mesh(stitches=(3, 3), refine=3)
+    session = DeformSession(mesh)
+    for vertex in (0, 5, 6, 7):
+        session.toggle_pin(vertex)
+    assert not session.select_group([5, 99, 100])  # a single handle in the box: nothing happens
+    assert all(h.group is None for h in session.handles.values())
+    assert session.select_group([5, 6, 7])
+    old_group = session.handles[5].group
+    assert session.select_group([7, 0])  # 7 moves to the new group, leaving 5 and 6 together
+    assert session.handles[5].group == session.handles[6].group == old_group != session.handles[7].group
+    assert session.select_group([6, 0])  # now 5 is alone in the old group: dissolved
+    assert session.handles[5].group is None
 
 
 def test_reset_restores_the_rest_shape():
@@ -213,12 +231,11 @@ def test_an_anchor_can_be_dragged_removed_and_put_back():
     assert session.has_anchors and session.handles[anchor].pinned
     session.set_anchors(False)
     assert not session.handles
-    session.clear_handles()
     session.set_anchors(True)
     session.begin_drag(len(mesh.vertices) // 2)
     session.drag([0, 0, 1.0])
     session.end_drag()
-    session.clear_handles()  # clearing removes the dragged handle, the anchors stay
+    session.remove(len(mesh.vertices) // 2)
     assert session.has_anchors and len(session.handles) == len(mesh.anchor_vertices(3))
     session.reset()
     assert session.has_anchors and np.allclose(session.positions, mesh.vertices)
