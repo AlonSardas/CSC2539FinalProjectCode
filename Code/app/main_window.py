@@ -1,6 +1,11 @@
 from pyvistaqt import QtInteractor
 from qtpy import QtCore, QtGui, QtWidgets
 
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
 import numpy as np
 
 from neuralstitches.app.backprop import PatternUpdate
@@ -37,9 +42,11 @@ HELP_HTML = """
 <tr><td>Group handles (key S), then drag a box</td><td>the handles inside the box (anchors too) become a group (green) that moves together; right-click one to break the group up</td></tr>
 <tr><td colspan="2"><b>Buttons</b></td></tr>
 <tr><td>Anchors (key L)</td><td>put back the 5 anchors per outer edge, or take them all away</td></tr>
+<tr><td>Z only (key Z)</td><td>a drag moves the handle only up and down (z), never sideways; the pattern cannot make much sideways movement</td></tr>
 <tr><td>Align (key A)</td><td>move the whole shape rigidly back into the frame of the rest sheet</td></tr>
 <tr><td>Reset view (key V)</td><td>the starting camera</td></tr>
 <tr><td>Reset shape (key R)</td><td>the flat sheet with the default anchors</td></tr>
+<tr><td>Check with optimization (key C)</td><td>opens a new window that relaxes the shell energy from a flat sheet for the suggested pattern (soft values, as shown) and shows it next to the network's prediction; it takes a while</td></tr>
 <tr><td>Bending slider</td><td>0 is plain ARAP (creases are free); higher is smoother and stiffer</td></tr>
 </table>
 """
@@ -48,13 +55,15 @@ HELP_HTML = """
 class MainWindow(QtWidgets.QMainWindow):
     """The Qt window of the deformation app: the 3D view in the middle, the buttons and the bending slider in a toolbar at the top right."""
 
-    def __init__(self, session: DeformSession, pattern: np.ndarray, stitch_size: tuple[float, float] = (1.4, 1.2), update: PatternUpdate | None = None):
+    def __init__(self, session: DeformSession, pattern: np.ndarray, stitch_size: tuple[float, float] = (1.4, 1.2), update: PatternUpdate | None = None, check_options: list[str] | None = None):
         super().__init__()
+        self.check_options = check_options or []  # passed on to check_app (which network, which stitch size)
         self.setWindowTitle("Deformation app")
         self.resize(1300, 900)
         self.setStyleSheet(STYLE)
         self.plotter = QtInteractor(self)
         self.pattern = np.asarray(pattern, dtype=float)
+        self.update = update
         self.gradient_view = None
         self.prediction_view = None
         self.view = SurfaceView(session, self.plotter)
@@ -92,7 +101,9 @@ class MainWindow(QtWidgets.QMainWindow):
             right = QtWidgets.QSplitter(QtCore.Qt.Vertical)
             right.addWidget(top_box)
             right.addWidget(bottom_box)
-            right.setSizes([520, 380])
+            right.setSizes([450, 450])  # the two 3D views get the same size
+            right.setStretchFactor(0, 1)
+            right.setStretchFactor(1, 1)
             splitter = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
             splitter.addWidget(left)
             splitter.addWidget(right)
@@ -121,9 +132,11 @@ class MainWindow(QtWidgets.QMainWindow):
         for name, label, shortcut, checkable, callback in (
             ("group", "Group handles", "S", True, self.view.toggle_select_mode),
             ("anchors", "Anchors", "L", True, self.view.toggle_anchors),
+            ("zonly", "Z only", "Z", True, self.view.toggle_z_only),
             ("align", "Align", "A", False, self.view.align),
             ("view", "Reset view", "V", False, self.view.reset_camera),
             ("reset", "Reset shape", "R", False, self.view.reset),
+            ("check", "Check with optimization", "C", False, self._check_with_optimization),
             ("help", "Help", "H", True, self._toggle_help),
         ):
             action = QtWidgets.QAction(label, self)
@@ -177,6 +190,16 @@ class MainWindow(QtWidgets.QMainWindow):
             self.prediction_label.setText("Network prediction for the suggested pattern   |   the same as your surface until you change something")
         self.prediction_view.set_positions(update.prediction)
 
+    def _check_with_optimization(self) -> None:
+        """Relax the shell energy from a flat sheet for the suggested pattern, in a window of its own (it takes a while)."""
+        if self.gradient_view is None:
+            self.statusBar().showMessage("no network: there is no suggested pattern to check")
+            return
+        path = Path(tempfile.mkdtemp(prefix="suggested_pattern_")) / "pattern.npy"
+        np.save(path, self.update.suggested)
+        subprocess.Popen([sys.executable, "-m", "neuralstitches.app.check_app", str(path), *self.check_options])
+        self.statusBar().showMessage(f"started the optimization for the suggested pattern in a new window ({path})")
+
     def _toggle_help(self) -> None:
         self.help_dialog.setVisible(self.actions["help"].isChecked())
 
@@ -186,7 +209,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _sync(self) -> None:
         """Bring the buttons that are switches and the status line up to date with the session."""
-        for name, state in (("anchors", self.view.session.has_anchors), ("group", self.view.select_mode)):
+        for name, state in (("anchors", self.view.session.has_anchors), ("group", self.view.select_mode), ("zonly", self.view.z_only)):
             self.actions[name].blockSignals(True)
             self.actions[name].setChecked(state)
             self.actions[name].blockSignals(False)

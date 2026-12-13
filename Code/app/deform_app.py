@@ -87,7 +87,8 @@ def main(argv=None) -> None:
     # PyQt5 aborts the whole program when an exception escapes from an event handler, without a word: print it and go on
     sys.excepthook = lambda kind, value, trace: traceback.print_exception(kind, value, trace)
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    window = MainWindow(session, pattern, tuple(args.stitch_size), update)
+    check_options = ["--run", args.run, "--stitch-size", *map(str, args.stitch_size)] + ([] if args.snapshot is None else ["--snapshot", str(args.snapshot)])
+    window = MainWindow(session, pattern, tuple(args.stitch_size), update, check_options)
     window.show()
     signal.signal(signal.SIGINT, signal.SIG_DFL)  # Ctrl-C ends the process at once: Qt's event loop does not run Python's handler
     app.exec()

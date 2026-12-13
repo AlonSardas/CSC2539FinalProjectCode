@@ -273,3 +273,12 @@ def test_changing_the_bending_right_after_a_click_that_made_a_handle_does_not_cr
     session.end_drag()
     session.set_bending(7.0)  # used to fail: the system was factored for one handle fewer
     assert len(session.handles) == len(mesh.anchor_vertices(3)) + 1
+
+
+def test_the_z_only_drag_follows_the_mouse_along_the_picture_of_the_z_axis():
+    from neuralstitches.app.view import height_for_mouse
+
+    axis = np.array([0.0, 40.0])  # one unit of z is 40 pixels up on the screen
+    assert height_for_mouse(axis, (0, 80)) == pytest.approx(2.0)
+    assert height_for_mouse(axis, (500, 0)) == pytest.approx(0.0)  # sideways mouse movement does nothing
+    assert height_for_mouse(np.array([0.0, 0.0]), (0, 100)) == pytest.approx(1.0)  # seen from straight above: the vertical movement counts

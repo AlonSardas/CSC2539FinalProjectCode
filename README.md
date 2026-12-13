@@ -62,3 +62,11 @@ The sheet starts held by 5 blue anchors on each outer edge (16 in all, which als
 Dragging the background turns the view around the vertical z axis (left-right) and tilts it (up-down), with no roll; the wheel zooms.
 
 Every change of the surface is turned into the displacement field u (new positions minus the previous ones, one (ux, uy, uz) per vertex) by `neuralstitches.app.tracking.DeformationTracker`; the app prints a summary line of it after every change (`--print-deformation off|summary|full`), and the network step will be another listener.
+
+**Check with optimization** (button, key `C`): opens a second window that relaxes the thin-shell energy from a flat sheet for the suggested pattern (soft values as shown, not rounded to +-1) in 10 curvature steps, as Niu et al. do, and shows it next to the network's prediction with both energies and the rms distance after the best rigid motion. It runs in a process of its own (about 15 s on 4,000 triangles); it can also be started on a saved pattern:
+
+```bash
+python -m neuralstitches.app.check_app PATTERN.npy     # (Ny, Nx) .npy; --run RUN_FOLDER, --refine N, --steps N, --no-window
+```
+
+The energy is `neuralstitches.triangle_shell.TriangleShell`, a PyTorch version of the mid-edge-average discretization of libshell (Chen et al. 2018) with the St. Venant-Kirchhoff material, so the package has no compiled dependency.

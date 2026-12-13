@@ -72,6 +72,7 @@ def test_changes_add_up_and_a_reset_brings_the_total_back_to_zero():
     assert "backward" in describe_update(update) and 0 <= update.fit <= 1
     session.reset()
     assert np.abs(update.total).max() < 1e-9
+    assert update.fit is None and "back at the start" in describe_update(update)  # the printer must cope with no fit after a reset
 
 
 def test_fit_says_how_much_of_the_displacement_the_pattern_can_produce():

@@ -1,5 +1,6 @@
 import numpy as np
 import pyvista as pv
+from qtpy import QtCore
 
 from neuralstitches.app.mesh import GridMesh
 from neuralstitches.app.view import PYVISTA_KEYS
@@ -26,10 +27,19 @@ class PredictionView:
             plotter.clear_events_for_key(key)
         plotter.renderer.camera = camera  # the same camera object as the other view
         self._rendering = False
+        self._pending = False
         camera.AddObserver("ModifiedEvent", self._camera_changed)  # turning the other view turns this one too
 
     def _camera_changed(self, *_) -> None:
-        if self._rendering:  # a render that itself changes the camera must not start another one
+        """One turn of the camera changes it several times: draw once, after the event that changed it, not after every change."""
+        if self._rendering or self._pending:  # a render that itself changes the camera must not start another one
+            return
+        self._pending = True
+        QtCore.QTimer.singleShot(0, self._render)
+
+    def _render(self) -> None:
+        self._pending = False
+        if getattr(self.plotter, "_closed", False):
             return
         self._rendering = True
         try:

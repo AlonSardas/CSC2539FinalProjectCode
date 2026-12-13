@@ -85,8 +85,10 @@ def describe_update(update: PatternUpdate) -> str:
     """A one-line summary of the last backward step: where the pattern is asked to change most."""
     dp = update.last
     row, column = np.unravel_index(np.argmax(np.abs(dp)), dp.shape)
+    fit = update.fit  # None when the surface is back at the start: nothing to reproduce
+    explained = "the surface is back at the start" if fit is None else f"the pattern reproduces {100 * fit:.0f}% of the deformation"
     return (
         f"[dp] backward: pattern change over {dp.size} stitches: largest at stitch (row {row}, column {column}) = {dp[row, column]:+.4f}, "
         f"|dp| = {np.linalg.norm(dp):.4f}; suggested pattern now: min {update.suggested.min():+.3f}, max {update.suggested.max():+.3f}; "
-        f"the pattern reproduces {100 * update.fit:.0f}% of the deformation"
+        f"{explained}"
     )

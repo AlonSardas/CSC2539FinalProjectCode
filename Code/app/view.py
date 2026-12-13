@@ -12,6 +12,18 @@ PYVISTA_KEYS = ("q", "v", "b", "C", "Up", "Down", "plus", "minus")
 CAMERA_DISTANCE = 1.4  # how far the start view is, in sizes of the sheet (1 would fill the view)
 
 
+def height_for_mouse(axis_on_screen: np.ndarray, mouse_move: tuple[float, float]) -> float:
+    """The change of z whose picture on the screen is closest to the mouse move (in pixels): the projection onto the picture of the z axis.
+
+    axis_on_screen: where one unit of z points on the screen, in pixels. When the sheet is seen from straight above that picture is
+    (almost) a point; then the height follows the vertical mouse move at one pixel per hundredth of a unit.
+    """
+    length_sq = float(np.dot(axis_on_screen, axis_on_screen))
+    if length_sq < 4.0:
+        return 0.01 * mouse_move[1]
+    return float(np.dot(axis_on_screen, mouse_move)) / length_sq
+
+
 class SurfaceView:
     """The 3D view of the deformation app: draws a DeformSession in a pyvista plotter and turns the mouse into its operations.
 
@@ -25,6 +37,7 @@ class SurfaceView:
         self.changed = []
         self.notice = ""  # a short message for the window to show, for example when a group could not be made
         self.select_mode = False
+        self.z_only = False  # a drag moves the handle only up and down (z), never sideways
         self._dragging: int | None = None
         self._drag_origin: dict | None = None
         self._box: tuple[float, float] | None = None
@@ -77,6 +90,10 @@ class SurfaceView:
 
     def toggle_select_mode(self) -> None:
         self.select_mode = not self.select_mode
+        self.refresh()
+
+    def toggle_z_only(self) -> None:
+        self.z_only = not self.z_only
         self.refresh()
 
     def remove_handle_under_cursor(self) -> None:
@@ -219,6 +236,10 @@ class SurfaceView:
                 forward = np.array(camera.GetDirectionOfProjection())
                 per_pixel = 2 * camera.GetDistance() * math.tan(math.radians(camera.GetViewAngle()) / 2) / self.plotter.render_window.GetSize()[1]
                 delta = forward * (y - origin["display"][1]) * per_pixel
+            elif self.z_only:  # x and y stay: only the height follows the mouse
+                position = origin["position"]
+                axis = self._world_to_display(position + np.array([0.0, 0.0, 1.0]))[:2] - self._world_to_display(position)[:2]
+                delta = np.array([0.0, 0.0, height_for_mouse(axis, (x - origin["display"][0], y - origin["display"][1]))])
             else:  # in the plane of the screen
                 delta = self._display_to_world(x, y, origin["depth"]) - self._display_to_world(*origin["display"], origin["depth"])
             self.session.drag(delta)
