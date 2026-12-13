@@ -28,10 +28,11 @@ Status as of 2026-12-12. Niu's parameters: Y=1, ν=0.4, h=0.5, stitch size dx=1.
 |---|---|---|---|
 | constant lr 0.01, 16384 points | 65.6% | 11.4% (step 6000) | 49.1% |
 | cosine decay 0.01 → 0.0001, 4096 points | 65.6% | 6.1% (the end) | 6.1% |
+| cosine decay 0.01 → 0.0001, 16384 points | 65.6% | 6.6% (the end) | 6.6% |
 
 - Constant lr: the gap plateaued at 11 to 13% from step 6000, then jumped to 53% between steps 14,000 and 15,000 and did not recover (cause not verified; probably one destabilizing step at the large learning rate).
 - With the smooth decay the gap falls steadily to 6.1%, no break (one run). Judged by eye on 4 benchmark patterns, the big network's surfaces look similar to the xy-only references. The comparison viewer is `random_patterns_compare_view.py`.
-- A 16384-point run with the decay was still running when this was written.
+- More points per step do not help: 16384 points end at 6.6% against 6.1% for 4096 (one run each), at 2.5× the time and 4× the memory. Both level off near 6%, so the limit is probably not the sampling noise. Use 4096 points.
 - **Speed:** a step with 8 patterns × 4096 points takes about 55 ms on the GPU, 1.1 GB. The first test took 0.97 s per step because the pattern generation on the shared cluster's CPU used many threads (722 ms per step); `--threads 1` (now the default) fixed it. 16384 points per pattern: about 140 ms per step, 4.8 GB.
 
 ## Open
