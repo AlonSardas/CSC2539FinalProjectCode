@@ -10,7 +10,7 @@ import numpy as np
 
 from neuralstitches.app.backprop import PatternUpdate
 from neuralstitches.app.pattern_view import PatternView
-from neuralstitches.app.prediction_view import PredictionView
+from neuralstitches.app.prediction_view import PredictionView, link_renders
 from neuralstitches.app.session import DeformSession
 from neuralstitches.app.view import SurfaceView
 
@@ -59,7 +59,7 @@ class MainWindow(QtWidgets.QMainWindow):
         super().__init__()
         self.check_options = check_options or []  # passed on to check_app (which network, which stitch size)
         self.setWindowTitle("Deformation app")
-        self.resize(1300, 900)
+        self.resize(1495, 1035)
         self.setStyleSheet(STYLE)
         self.plotter = QtInteractor(self)
         self.pattern = np.asarray(pattern, dtype=float)
@@ -87,6 +87,7 @@ class MainWindow(QtWidgets.QMainWindow):
             # on the right: the surface you edit (top) and what the network predicts for the suggested pattern (bottom)
             self.bottom_plotter = QtInteractor(self)
             self.prediction_view = PredictionView(self.bottom_plotter, session.mesh, update.prediction, self.plotter.renderer.camera)
+            link_renders(self.plotter, self.bottom_plotter, self.plotter.renderer.camera)
             top_box, bottom_box = QtWidgets.QWidget(), QtWidgets.QWidget()
             top_layout, bottom_layout = QtWidgets.QVBoxLayout(top_box), QtWidgets.QVBoxLayout(bottom_box)
             top_label = QtWidgets.QLabel("Your surface  (edited by hand)")
@@ -126,9 +127,9 @@ class MainWindow(QtWidgets.QMainWindow):
         bar.setMovable(False)
         bar.setToolButtonStyle(QtCore.Qt.ToolButtonTextOnly)
         self.addToolBar(QtCore.Qt.TopToolBarArea, bar)
-        spacer = QtWidgets.QWidget()
-        spacer.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Preferred)
-        bar.addWidget(spacer)  # everything after it sits at the right
+        left_spacer = QtWidgets.QWidget()
+        left_spacer.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Preferred)
+        bar.addWidget(left_spacer)  # with the spacer after the slider: everything in between is centered
         for name, label, shortcut, checkable, callback in (
             ("group", "Group handles", "S", True, self.view.toggle_select_mode),
             ("anchors", "Anchors", "L", True, self.view.toggle_anchors),
@@ -164,6 +165,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.slider.valueChanged.connect(self._bending_changed)
         bar.addWidget(self.slider)
         bar.addWidget(self.slider_label)
+        right_spacer = QtWidgets.QWidget()
+        right_spacer.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Preferred)
+        bar.addWidget(right_spacer)
         self._sync()
 
     def _show_update(self, update: PatternUpdate) -> None:

@@ -24,6 +24,31 @@ def height_for_mouse(axis_on_screen: np.ndarray, mouse_move: tuple[float, float]
     return float(np.dot(axis_on_screen, mouse_move)) / length_sq
 
 
+def keep_off_the_poles(camera, margin_degrees: float = 3.0) -> None:
+    """Stop the camera margin_degrees short of looking straight down (or up) the z axis, where 'up' on the screen is undefined."""
+    direction = np.array(camera.GetDirectionOfProjection())
+    from_vertical = math.degrees(math.acos(min(1.0, abs(direction[2]))))
+    if from_vertical < margin_degrees:
+        camera.Elevation(-(margin_degrees - from_vertical) if direction[2] < 0 else margin_degrees - from_vertical)
+        camera.OrthogonalizeViewUp()
+
+
+def install_pole_guard(camera, margin_degrees: float = 3.0) -> None:
+    """Whoever moves this camera (either view, the wheel, the mouse), it never ends up looking straight down."""
+    busy = []
+
+    def changed(*_):
+        if busy:  # the correction itself changes the camera
+            return
+        busy.append(True)
+        try:
+            keep_off_the_poles(camera, margin_degrees)
+        finally:
+            busy.clear()
+
+    camera.AddObserver("ModifiedEvent", changed)
+
+
 class SurfaceView:
     """The 3D view of the deformation app: draws a DeformSession in a pyvista plotter and turns the mouse into its operations.
 
@@ -43,6 +68,7 @@ class SurfaceView:
         self._box: tuple[float, float] | None = None
         self.plotter = plotter
         self.plotter.set_background("white")
+        install_pole_guard(self.plotter.renderer.GetActiveCamera())
         positions = session.positions
 
         self.surface = pv.PolyData.from_regular_faces(positions.copy(), session.mesh.faces)

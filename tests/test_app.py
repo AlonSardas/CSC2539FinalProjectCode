@@ -282,3 +282,23 @@ def test_the_z_only_drag_follows_the_mouse_along_the_picture_of_the_z_axis():
     assert height_for_mouse(axis, (0, 80)) == pytest.approx(2.0)
     assert height_for_mouse(axis, (500, 0)) == pytest.approx(0.0)  # sideways mouse movement does nothing
     assert height_for_mouse(np.array([0.0, 0.0]), (0, 100)) == pytest.approx(1.0)  # seen from straight above: the vertical movement counts
+
+
+def test_the_camera_is_kept_off_the_vertical():
+    import math
+
+    import vtk
+
+    from neuralstitches.app.view import keep_off_the_poles
+
+    camera = vtk.vtkCamera()
+    camera.SetFocalPoint(0, 0, 0)
+    camera.SetViewUp(0, 0, 1)
+    camera.SetPosition(0.2, 0, 10)  # almost straight above the focal point (1 degree from vertical)
+    assert math.degrees(math.acos(abs(camera.GetDirectionOfProjection()[2]))) < 2
+    keep_off_the_poles(camera)
+    assert math.degrees(math.acos(abs(camera.GetDirectionOfProjection()[2]))) >= 2.9
+    camera.SetPosition(10, 0, 5)  # an ordinary view stays as it is
+    before = camera.GetPosition()
+    keep_off_the_poles(camera)
+    assert camera.GetPosition() == pytest.approx(before)

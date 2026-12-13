@@ -1,16 +1,15 @@
 import numpy as np
 import pyvista as pv
-from qtpy import QtCore
 
 from neuralstitches.app.mesh import GridMesh
-from neuralstitches.app.view import PYVISTA_KEYS
+from neuralstitches.app.view import PYVISTA_KEYS, install_pole_guard
 
 
 class PredictionView:
     """A second 3D view, below the one you edit: the surface the network predicts for the suggested pattern.
 
     It only shows the mesh (no editing) and uses the camera of the other view, so both always look at the sheet from
-    the same side and can be compared.
+    the same side and can be compared. link_renders(other_plotter, plotter, camera) keeps the two drawn in step.
     """
 
     def __init__(self, plotter, mesh: GridMesh, positions: np.ndarray, camera):
@@ -26,28 +25,36 @@ class PredictionView:
         for key in PYVISTA_KEYS:
             plotter.clear_events_for_key(key)
         plotter.renderer.camera = camera  # the same camera object as the other view
-        self._rendering = False
-        self._pending = False
-        camera.AddObserver("ModifiedEvent", self._camera_changed)  # turning the other view turns this one too
-
-    def _camera_changed(self, *_) -> None:
-        """One turn of the camera changes it several times: draw once, after the event that changed it, not after every change."""
-        if self._rendering or self._pending:  # a render that itself changes the camera must not start another one
-            return
-        self._pending = True
-        QtCore.QTimer.singleShot(0, self._render)
-
-    def _render(self) -> None:
-        self._pending = False
-        if getattr(self.plotter, "_closed", False):
-            return
-        self._rendering = True
-        try:
-            self.plotter.render()
-        finally:
-            self._rendering = False
+        install_pole_guard(camera)
 
     def set_positions(self, positions: np.ndarray) -> None:
         self.surface.points = positions
         self.stitches.points = positions
         self.plotter.render()
+
+
+def link_renders(first, second, camera) -> None:
+    """Two plotters that share a camera: whenever one has drawn with a changed camera, the other draws once as well, from either side.
+
+    The draw happens after the render that changed the camera has finished, so the other view shows the final camera of
+    that move and never one of the intermediate states (one mouse move changes the camera several times).
+    """
+    state = {"busy": False, "seen": camera.GetMTime()}
+
+    def follower(other):
+        def after_render(*_):
+            if state["busy"] or camera.GetMTime() == state["seen"]:
+                return
+            state["busy"] = True
+            try:
+                state["seen"] = camera.GetMTime()
+                if not getattr(other, "_closed", False):
+                    other.render()
+            finally:
+                state["seen"] = camera.GetMTime()  # the other draw may adjust the clipping range of the camera
+                state["busy"] = False
+
+        return after_render
+
+    first.render_window.AddObserver("EndEvent", follower(second))
+    second.render_window.AddObserver("EndEvent", follower(first))

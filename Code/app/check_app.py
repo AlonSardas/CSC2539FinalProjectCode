@@ -65,7 +65,7 @@ def main(argv=None) -> None:
     from pyvistaqt import QtInteractor
     from qtpy import QtCore, QtWidgets
 
-    from neuralstitches.app.prediction_view import PredictionView
+    from neuralstitches.app.prediction_view import PredictionView, link_renders
 
     class Worker(QtCore.QThread):
         progress = QtCore.Signal(int, int, float, object)
@@ -83,6 +83,7 @@ def main(argv=None) -> None:
             self.left, self.right = QtInteractor(self), QtInteractor(self)
             self.left_view = PredictionView(self.left, mesh, np.c_[mesh.parameters, np.zeros(len(mesh.parameters))], self.left.renderer.camera)
             self.right_view = PredictionView(self.right, mesh, predicted, self.left.renderer.camera)
+            link_renders(self.left, self.right, self.left.renderer.camera)
             self.status = QtWidgets.QLabel("starting the optimization ...")
             self.status.setStyleSheet("font-size: 14px; font-weight: 600;")
             self.status.setWordWrap(True)
