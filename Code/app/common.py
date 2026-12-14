@@ -6,8 +6,10 @@ from pathlib import Path
 
 import numpy as np
 
-# the network the apps start from: 20,000 steps, 4096 points per pattern, decaying learning rate (6.1% mean gap to the benchmark)
-DEFAULT_RUN = Path(__file__).resolve().parents[3] / "Results" / "Runs" / "2026_12_12_20_49_46"
+# the network the apps start from: width 128, the "wide" pattern family with 2 snapped of 8, 20,000 steps, 4096 points per pattern, decaying
+# learning rate (7.0% mean gap to the benchmark fields_wide_10x10_n8_snap2_...). The earlier network, width 50 on the tanh family, is the run
+# 2026_12_12_20_49_46 (--run).
+DEFAULT_RUN = Path(__file__).resolve().parents[3] / "Results" / "Runs" / "2026_12_13_20_57_13"
 
 ABOVE, BELOW = "#ff9f1c", "#8e44ad"  # the colours of the stitch values above +1 and below -1
 
