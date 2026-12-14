@@ -5,7 +5,7 @@ import torch
 
 from neuralstitches.energy import KnitShellMaterial
 from neuralstitches.network import DisplacementMLP
-from neuralstitches.pattern_fields import sample_field_pattern
+from neuralstitches.pattern_fields import DEFAULT_FAMILY, sample_field_pattern, sample_snapped_pattern, snapped_count
 from neuralstitches.utils.ioutils import log_progress
 
 
@@ -25,6 +25,9 @@ def train_on_random_patterns(
     seed: int = 0,
     size: tuple[int, int] = (10, 10),
     xy_init_scale: float = 10.0,
+    hidden_dim: int = 128,
+    pattern_family: str = DEFAULT_FAMILY,
+    snap_fraction: float = 0.25,
     log_every: int = 100,
     model: DisplacementMLP | None = None,
     on_snapshot=None,
@@ -35,7 +38,7 @@ def train_on_random_patterns(
     Every step draws n_patterns new patterns of size = (Ny, Nx) and n_points Sobol points that all the
     patterns share, and takes one step on the mean of their energies, so the network never sees the same
     pattern twice. A ready-made model can be given (default: a new network whose first-layer weights of
-    the x, y inputs are multiplied by `xy_init_scale`). With snapshot_every > 0, on_snapshot(step, model,
+    the x, y inputs are multiplied by `xy_init_scale`, hidden layers of hidden_dim units; the patterns are of pattern_family, a snap_fraction of each batch snapped to +-1, see pattern_fields). With snapshot_every > 0, on_snapshot(step, model,
     history) is called at the start and every that many steps.
     The learning rate is constant (lr), or with lr_final it decays smoothly from lr to lr_final over the run (cosine).
     Returns the trained model and the history: the mean energy of the batch at each step.
@@ -44,7 +47,7 @@ def train_on_random_patterns(
     domain = knit_energy.domain_size(Nx=Nx, Ny=Ny)
     torch.manual_seed(seed)
     if model is None:
-        model = DisplacementMLP(pattern_dim=Ny * Nx, domain_size=domain, zero_last_layer=False)
+        model = DisplacementMLP(pattern_dim=Ny * Nx, domain_size=domain, hidden_dim=hidden_dim, zero_last_layer=False)
         with torch.no_grad():
             model.hidden[0].weight[:, :2] *= xy_init_scale  # first-layer weights of the x, y inputs
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
@@ -60,7 +63,11 @@ def train_on_random_patterns(
     if on_snapshot and snapshot_every:
         on_snapshot(0, model, history)
     for step in range(n_steps):
-        patterns = torch.stack([sample_field_pattern(Ny, Nx, generator=generator) for _ in range(n_patterns)])
+        k = snapped_count(n_patterns, snap_fraction)  # exactly this many of the batch are snapped to +-1 (2 of 8 by default)
+        patterns = torch.stack(
+            [sample_field_pattern(Ny, Nx, pattern_family, generator=generator) for _ in range(n_patterns - k)]
+            + [sample_snapped_pattern(Ny, Nx, pattern_family, generator=generator) for _ in range(k)]
+        )
         patterns = patterns.to(device=device, dtype=torch.get_default_dtype())
         xy = engine.draw(n_points, dtype=torch.get_default_dtype()).to(device) * domain_size
         if lr_final is not None:

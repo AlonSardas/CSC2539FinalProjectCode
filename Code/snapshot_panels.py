@@ -26,7 +26,7 @@ def surface_panel(material: KnitShellMaterial, pattern: torch.Tensor, pattern_di
         grid_xy = torch.stack([gx.flatten(), gy.flatten()], dim=1)
         scalars = material.stitch_values(pattern.double().cpu(), grid_xy).numpy().reshape(ny, nx)
         flat = np.concatenate([grid_xy.numpy(), np.zeros((len(grid_xy), 1))], axis=1)
-        model = DisplacementMLP(pattern_dim=pattern_dim, domain_size=(Lx, Ly))
+        model = DisplacementMLP(pattern_dim=pattern_dim, domain_size=(Lx, Ly), hidden_dim=state_dicts[0]["hidden.0.weight"].shape[0])
         poses = []
         for state in state_dicts:
             model.load_state_dict({k: v.double() for k, v in state.items()})

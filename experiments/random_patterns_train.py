@@ -22,6 +22,7 @@ import torch
 from neuralstitches.energy import KnitShellMaterial
 from neuralstitches.experiment_tools import cpu_state
 from neuralstitches.utils.ioutils import Tee
+from neuralstitches.pattern_fields import DEFAULT_FAMILY, PATTERN_FAMILIES
 from neuralstitches.random_patterns import train_on_random_patterns
 
 
@@ -47,7 +48,7 @@ def main(args):
 
     model, history = train_on_random_patterns(
         material, n_steps=args.steps, n_patterns=args.patterns_per_step, n_points=args.points, lr=args.lr, lr_final=args.lr_final, seed=args.seed,
-        size=(args.size, args.size), xy_init_scale=args.xy_init_scale, snapshot_every=args.snapshot_every, on_snapshot=on_snapshot,
+        size=(args.size, args.size), xy_init_scale=args.xy_init_scale, hidden_dim=args.hidden_dim, pattern_family=args.pattern_family, snap_fraction=args.snap_fraction, snapshot_every=args.snapshot_every, on_snapshot=on_snapshot,
     )
     if not args.snapshot_every or args.steps % args.snapshot_every:
         on_snapshot(args.steps, model, history)  # the last step is always saved
@@ -69,6 +70,9 @@ if __name__ == "__main__":
     parser.add_argument("--lr", type=float, default=1e-2, help="the learning rate at the start")
     parser.add_argument("--lr-final", type=float, default=1e-4, help="the learning rate at the end: it decays smoothly (cosine) from --lr to this; pass the same value as --lr for a constant one")
     parser.add_argument("--xy-init-scale", type=float, default=10.0, help="extra factor on the initial first-layer weights of the x, y inputs")
+    parser.add_argument("--hidden-dim", type=int, default=128, help="units per hidden layer (the first of the three hidden layers needs at least as many as the pattern has values, 100, to see all of the pattern)")
+    parser.add_argument("--pattern-family", choices=sorted(PATTERN_FAMILIES), default=DEFAULT_FAMILY, help="the kind of random patterns to train on (see neuralstitches.pattern_fields); runs made before 2026-12-13 used tanh")
+    parser.add_argument("--snap-fraction", type=float, default=0.25, help="the share of every batch of patterns that is snapped to knit / purl (+1 / -1): 0.25 is 2 of 8; 0 for none")
     parser.add_argument("--snapshot-every", type=int, default=1000)
     parser.add_argument("--threads", type=int, default=1, help="torch CPU threads (the pattern generation is tiny: 1 is fastest)")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")

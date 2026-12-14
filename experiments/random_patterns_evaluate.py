@@ -34,10 +34,12 @@ def main(args):
     patterns = torch.load(bench_dir / "patterns.pt").to(args.device)
     reference = json.loads((bench_dir / "references.json").read_text())["energies"]
     eval_xy = sample_points(bench["eval_points"], hi=(Lx, Ly), seed=bench["eval_points_seed"])  # where the references were measured
-    model = DisplacementMLP(pattern_dim=size * size, domain_size=(Lx, Ly), zero_last_layer=False)
+    paths = sorted((run_dir / "snapshots").glob("step_*.pt"))
+    width = torch.load(paths[0])["state_dict"]["hidden.0.weight"].shape[0]  # runs differ in their hidden width
+    model = DisplacementMLP(pattern_dim=size * size, domain_size=(Lx, Ly), hidden_dim=width, zero_last_layer=False)
 
     results = []
-    for path in sorted((run_dir / "snapshots").glob("step_*.pt")):
+    for path in paths:
         snapshot = torch.load(path)
         model.load_state_dict(snapshot["state_dict"])
         energies = evaluate_energies(material, model, patterns, eval_xy)

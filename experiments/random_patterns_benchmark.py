@@ -25,13 +25,13 @@ from neuralstitches.energy import KnitShellMaterial
 from neuralstitches.experiment_tools import cpu_state
 from neuralstitches.utils.ioutils import Tee
 from neuralstitches.network import DisplacementMLP
-from neuralstitches.pattern_fields import sample_field_patterns
+from neuralstitches.pattern_fields import DEFAULT_FAMILY, PATTERN_FAMILIES, sample_field_patterns
 from neuralstitches.random_patterns import evaluate_energies
 from neuralstitches.train import sample_points, train_single_pattern
 
 
 def main(args):
-    name = args.name or f"fields_{args.size}x{args.size}_n{args.n}_seed{args.seed}_kappa{args.kappa:g}_steps{args.steps}_pts{args.batch}"
+    name = args.name or f"fields_{'' if args.pattern_family == 'tanh' else args.pattern_family + '_'}{args.size}x{args.size}_n{args.n}{'' if args.snap_fraction == 0 else '_snap' + str(round(args.snap_fraction * args.n))}_seed{args.seed}_kappa{args.kappa:g}_steps{args.steps}_pts{args.batch}"
     bench_dir = Path(args.results_dir) / name
     if bench_dir.exists():
         sys.exit(f"{bench_dir} exists already: the benchmark is made once; pick another --name or remove it")
@@ -43,7 +43,7 @@ def main(args):
     torch.set_default_device(args.device)
     material = KnitShellMaterial(kappa=args.kappa)
     Lx, Ly = material.domain_size(Nx=args.size, Ny=args.size)
-    patterns = sample_field_patterns(args.n, Ny=args.size, Nx=args.size, seed=args.seed).to(args.device)
+    patterns = sample_field_patterns(args.n, Ny=args.size, Nx=args.size, seed=args.seed, family=args.pattern_family, snap_fraction=args.snap_fraction).to(args.device)
     eval_xy = sample_points(args.eval_points, hi=(Lx, Ly), seed=args.eval_points_seed)
     (bench_dir / "config.json").write_text(json.dumps({"args": vars(args), "name": name}, indent=2))
     torch.save(patterns.cpu(), bench_dir / "patterns.pt")
@@ -71,6 +71,8 @@ if __name__ == "__main__":
     parser.add_argument("--name", default=None, help="folder name (default: from the settings)")
     parser.add_argument("--n", type=int, default=10, help="number of evaluation patterns")
     parser.add_argument("--seed", type=int, default=10000, help="seed of the evaluation patterns (keep it away from the training seed)")
+    parser.add_argument("--pattern-family", choices=sorted(PATTERN_FAMILIES), default=DEFAULT_FAMILY, help="the kind of random patterns (see neuralstitches.pattern_fields); the benchmark made on 2026-12-12 is tanh")
+    parser.add_argument("--snap-fraction", type=float, default=0.3, help="the share of the evaluation patterns that is snapped to +-1 (the last ones: 0.3 of 10 is 3)")
     parser.add_argument("--size", type=int, default=10, help="stitches per side")
     parser.add_argument("--kappa", type=float, default=1.0)
     parser.add_argument("--steps", type=int, default=3000, help="Adam steps of each xy-only reference network")

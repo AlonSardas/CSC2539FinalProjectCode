@@ -14,11 +14,12 @@ def load_network(run_dir, snapshot: int | None = None) -> DisplacementMLP:
     args = json.loads((run_dir / "config.json").read_text())["args"]
     size = args["size"]
     material = KnitShellMaterial(kappa=args["kappa"])
-    model = DisplacementMLP(pattern_dim=size * size, domain_size=material.domain_size(Nx=size, Ny=size), zero_last_layer=False).double()
     if snapshot is None:
         state = torch.load(run_dir / "final_model.pt")
     else:
         state = torch.load(run_dir / "snapshots" / f"step_{snapshot:05d}.pt")["state_dict"]
+    width = state["hidden.0.weight"].shape[0]  # runs differ in their hidden width
+    model = DisplacementMLP(pattern_dim=size * size, domain_size=material.domain_size(Nx=size, Ny=size), hidden_dim=width, zero_last_layer=False).double()
     model.load_state_dict({k: v.double() for k, v in state.items()})
     return model
 

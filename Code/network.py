@@ -9,7 +9,7 @@ class DisplacementMLP(nn.Module):
     feedforward network with 3 hidden layers of 50 neurons and GELU activations.
     Unlike the paper, there are no rotation outputs (thetas).
 
-    The stitch pattern (values in [-1, 1]) is the whole flattened Ny x Nx array, a fixed
+    The stitch pattern (any real values; the training patterns reach beyond +-1) is the whole flattened Ny x Nx array, a fixed
     input of size `pattern_dim` = Nx * Ny that is the same at every point. It is
     concatenated to (x, y), so derivatives w.r.t. (x, y) are the full derivatives.
 
@@ -40,12 +40,10 @@ class DisplacementMLP(nn.Module):
         self.out = nn.Linear(d, out_dim)
 
         if pattern_dim > 0:
-            # Start as the (x, y)-only network: the pattern columns are zero (they grow during
-            # training) and the x, y columns get the (x, y)-only init (fan_in = 2) instead of
-            # the default 1/sqrt(fan_in) that a long pattern vector would shrink.
+            # The x, y columns get the (x, y)-only init (fan_in = 2) instead of the default 1/sqrt(fan_in)
+            # that a long pattern vector would shrink; the pattern columns keep the default init.
             with torch.no_grad():
                 linears[0].weight[:, :2] *= ((2 + pattern_dim) / 2) ** 0.5
-                linears[0].weight[:, 2:] = 0.0
 
         if zero_last_layer:
             # Initial output is exactly zero everywhere -> flat configuration.

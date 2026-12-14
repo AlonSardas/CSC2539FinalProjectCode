@@ -102,7 +102,7 @@ class TriangleShell:
 
     def bbar(self, face_stitch: torch.Tensor, kappa: float) -> torch.Tensor:
         """The rest second form per face, in barycentric coordinates: E^T (-kappa diag(s, -s)) E."""
-        s = face_stitch
+        s = face_stitch.to(self.dtype)
         curvature = -kappa * torch.diag_embed(torch.stack([s, -s], dim=1))
         return self.rest_edges.transpose(1, 2) @ curvature @ self.rest_edges
 
