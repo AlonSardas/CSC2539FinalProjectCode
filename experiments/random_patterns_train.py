@@ -46,9 +46,12 @@ def main(args):
         (run_dir / "history.json").write_text(json.dumps(history))
         print(f"snapshot step {step}", flush=True)
 
+    fixed_patterns = torch.load(Path(args.fixed_patterns) / "patterns.pt").cpu() if args.fixed_patterns else None  # (n, Ny, Nx)
+    if fixed_patterns is not None:
+        print(f"training only on the {len(fixed_patterns)} patterns of {args.fixed_patterns}", flush=True)
     model, history = train_on_random_patterns(
         material, n_steps=args.steps, n_patterns=args.patterns_per_step, n_points=args.points, lr=args.lr, lr_final=args.lr_final, seed=args.seed,
-        size=(args.size, args.size), xy_init_scale=args.xy_init_scale, hidden_dim=args.hidden_dim, pattern_family=args.pattern_family, snap_fraction=args.snap_fraction, zero_pattern_columns=args.zero_pattern_columns, snapshot_every=args.snapshot_every, on_snapshot=on_snapshot,
+        size=(args.size, args.size), xy_init_scale=args.xy_init_scale, hidden_dim=args.hidden_dim, pattern_family=args.pattern_family, snap_fraction=args.snap_fraction, zero_pattern_columns=args.zero_pattern_columns, fixed_patterns=fixed_patterns, snapshot_every=args.snapshot_every, on_snapshot=on_snapshot,
     )
     if not args.snapshot_every or args.steps % args.snapshot_every:
         on_snapshot(args.steps, model, history)  # the last step is always saved
@@ -74,6 +77,7 @@ if __name__ == "__main__":
     parser.add_argument("--pattern-family", choices=sorted(PATTERN_FAMILIES), default=DEFAULT_FAMILY, help="the kind of random patterns to train on (see neuralstitches.pattern_fields); runs made before 2026-12-13 used tanh")
     parser.add_argument("--snap-fraction", type=float, default=0.25, help="the share of every batch of patterns that is snapped to knit / purl (+1 / -1): 0.25 is 2 of 8; 0 for none")
     parser.add_argument("--zero-pattern-columns", action="store_true", help="start the first-layer weights of the pattern inputs at zero (the networks made before 2026-12-13 did)")
+    parser.add_argument("--fixed-patterns", default=None, help="a benchmark folder: train only on its evaluation patterns (all of them in every step), an overfitting test of what the network can reach")
     parser.add_argument("--snapshot-every", type=int, default=1000)
     parser.add_argument("--threads", type=int, default=1, help="torch CPU threads (the pattern generation is tiny: 1 is fastest)")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")

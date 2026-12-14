@@ -29,6 +29,7 @@ def train_on_random_patterns(
     pattern_family: str = DEFAULT_FAMILY,
     snap_fraction: float = 0.25,
     zero_pattern_columns: bool = False,
+    fixed_patterns: torch.Tensor | None = None,
     log_every: int = 100,
     model: DisplacementMLP | None = None,
     on_snapshot=None,
@@ -39,7 +40,7 @@ def train_on_random_patterns(
     Every step draws n_patterns new patterns of size = (Ny, Nx) and n_points Sobol points that all the
     patterns share, and takes one step on the mean of their energies, so the network never sees the same
     pattern twice. A ready-made model can be given (default: a new network whose first-layer weights of
-    the x, y inputs are multiplied by `xy_init_scale`, hidden layers of hidden_dim units; the patterns are of pattern_family, a snap_fraction of each batch snapped to +-1, see pattern_fields). With snapshot_every > 0, on_snapshot(step, model,
+    the x, y inputs are multiplied by `xy_init_scale`, hidden layers of hidden_dim units; the patterns are of pattern_family, a snap_fraction of each batch snapped to +-1, see pattern_fields; fixed_patterns, a tensor (n, Ny, Nx), replaces the random patterns by those, in every step). With snapshot_every > 0, on_snapshot(step, model,
     history) is called at the start and every that many steps.
     The learning rate is constant (lr), or with lr_final it decays smoothly from lr to lr_final over the run (cosine).
     Returns the trained model and the history: the mean energy of the batch at each step.
@@ -64,11 +65,14 @@ def train_on_random_patterns(
     if on_snapshot and snapshot_every:
         on_snapshot(0, model, history)
     for step in range(n_steps):
-        k = snapped_count(n_patterns, snap_fraction)  # exactly this many of the batch are snapped to +-1 (2 of 8 by default)
-        patterns = torch.stack(
-            [sample_field_pattern(Ny, Nx, pattern_family, generator=generator) for _ in range(n_patterns - k)]
-            + [sample_snapped_pattern(Ny, Nx, pattern_family, generator=generator) for _ in range(k)]
-        )
+        if fixed_patterns is not None:  # an overfitting test: always the same patterns (all of them in every step)
+            patterns = fixed_patterns
+        else:
+            k = snapped_count(n_patterns, snap_fraction)  # exactly this many of the batch are snapped to +-1 (2 of 8 by default)
+            patterns = torch.stack(
+                [sample_field_pattern(Ny, Nx, pattern_family, generator=generator) for _ in range(n_patterns - k)]
+                + [sample_snapped_pattern(Ny, Nx, pattern_family, generator=generator) for _ in range(k)]
+            )
         patterns = patterns.to(device=device, dtype=torch.get_default_dtype())
         xy = engine.draw(n_points, dtype=torch.get_default_dtype()).to(device) * domain_size
         if lr_final is not None:

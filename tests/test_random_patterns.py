@@ -42,3 +42,16 @@ def test_cosine_lr_decays_smoothly_from_the_start_value_to_the_final_value():
 def test_training_with_a_decaying_learning_rate_runs():
     _, history = train_on_random_patterns(KnitShellMaterial(), n_steps=5, n_patterns=2, n_points=16, size=(3, 3), lr_final=1e-4, log_every=1000)
     assert len(history) == 5
+
+
+def test_fixed_patterns_replace_the_random_ones(monkeypatch):
+    import neuralstitches.random_patterns as module
+
+    def fail(*args, **kwargs):
+        raise AssertionError("a random pattern was drawn")
+
+    monkeypatch.setattr(module, "sample_field_pattern", fail)
+    monkeypatch.setattr(module, "sample_snapped_pattern", fail)
+    fixed = torch.tensor([[[1.0, -1.0, 0.5], [0.0, 2.0, -0.3], [1.0, 1.0, -1.0]]] * 2)
+    model, history = module.train_on_random_patterns(KnitShellMaterial(), n_steps=2, n_points=16, size=(3, 3), hidden_dim=8, fixed_patterns=fixed, log_every=1)
+    assert len(history) == 2
