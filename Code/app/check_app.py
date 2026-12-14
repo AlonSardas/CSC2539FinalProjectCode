@@ -25,14 +25,16 @@ from neuralstitches.triangle_shell import TriangleShell
 from neuralstitches.utils.geometryutils import rigid_transform
 
 
+def total_energy(shell: TriangleShell, pattern: np.ndarray, kappa: float, positions: np.ndarray) -> tuple[float, float]:
+    """(stretching, bending) energy of the positions for the pattern at the curvature kappa."""
+    rows, columns = shell.face_stitch_cells(pattern.shape)
+    terms = shell.energy_terms(torch.as_tensor(positions, dtype=shell.dtype), torch.as_tensor(pattern[rows, columns], dtype=shell.dtype), kappa)
+    return float(terms.stretching), float(terms.bending)
+
+
 def compare(shell: TriangleShell, pattern: np.ndarray, kappa: float, relaxed: np.ndarray, predicted: np.ndarray) -> dict:
     """Energies of both surfaces under the shell energy, and the rms distance between them after the best rigid motion."""
-    rows, columns = shell.face_stitch_cells(pattern.shape)
-    face_stitch = torch.as_tensor(pattern[rows, columns], dtype=shell.dtype)
-    energies = {}
-    for name, positions in (("relaxed", relaxed), ("network", predicted)):
-        terms = shell.energy_terms(torch.as_tensor(positions, dtype=shell.dtype), face_stitch, kappa)
-        energies[name] = (float(terms.stretching), float(terms.bending))
+    energies = {name: total_energy(shell, pattern, kappa, positions) for name, positions in (("relaxed", relaxed), ("network", predicted))}
     rotation, translation = rigid_transform(relaxed, predicted)
     moved = relaxed @ rotation.T + translation
     return {"energies": energies, "rms": float(np.sqrt(((moved - predicted) ** 2).sum(1).mean()))}
@@ -58,7 +60,7 @@ def main(argv=None) -> None:
     predicted = predicted_positions(model, mesh.parameters, pattern)
 
     if args.no_window:
-        relaxed, terms = shell.relax(pattern, material.kappa, args.steps, callback=lambda step, steps, energy, _positions: print(f"step {step}/{steps}: energy {energy:.4f}", flush=True))
+        relaxed, terms = shell.relax(pattern, material.kappa, args.steps, callback=lambda step, steps, energy, positions: print(f"step {step}/{steps}: energy at the final curvature {sum(total_energy(shell, pattern, material.kappa, positions)):.4f} (this step's own: {energy:.4f})", flush=True))
         print(compare(shell, pattern, material.kappa, relaxed, predicted))
         return
 
@@ -84,7 +86,8 @@ def main(argv=None) -> None:
             self.left_view = PredictionView(self.left, mesh, np.c_[mesh.parameters, np.zeros(len(mesh.parameters))], self.left.renderer.camera)
             self.right_view = PredictionView(self.right, mesh, predicted, self.left.renderer.camera)
             link_renders(self.left, self.right, self.left.renderer.camera)
-            self.status = QtWidgets.QLabel("starting the optimization ...")
+            flat = np.c_[mesh.parameters, np.zeros(len(mesh.parameters))]
+            self.status = QtWidgets.QLabel(f"starting from the flat sheet: energy at the final curvature {sum(total_energy(shell, pattern, material.kappa, flat)):.4f}")
             self.status.setStyleSheet("font-size: 14px; font-weight: 600;")
             self.status.setWordWrap(True)
             columns = QtWidgets.QHBoxLayout()
@@ -107,7 +110,10 @@ def main(argv=None) -> None:
 
         def on_progress(self, step, steps, energy, positions):
             self.left_view.set_positions(positions)
-            self.status.setText(f"curvature step {step} of {steps}   |   energy {energy:.4f}")
+            # the energy measured against the final curvature: this is the one that goes down as the shape settles; the energy of the step
+            # itself is measured against that step's (smaller) curvature, and rises because the target gets harder to reach
+            target = sum(total_energy(shell, pattern, material.kappa, positions))
+            self.status.setText(f"curvature step {step} of {steps}   |   energy at the final curvature {target:.4f}  (it falls as the shape settles)   |   this step's own energy {energy:.4f}")
 
         def on_finished(self, relaxed):
             self.left_view.set_positions(relaxed)
