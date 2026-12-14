@@ -18,3 +18,11 @@ def test_xy_only_network_ignores_the_pattern():
     model = DisplacementMLP(pattern_dim=0, zero_last_layer=False)
     xy = torch.rand(5, 2)
     torch.testing.assert_close(model(xy, torch.rand(12)), model(xy, torch.zeros(3)))
+
+
+def test_the_pattern_columns_start_at_zero_only_when_asked():
+    default = DisplacementMLP(pattern_dim=12, zero_last_layer=False)
+    zeroed = DisplacementMLP(pattern_dim=12, zero_last_layer=False, zero_pattern_columns=True)
+    assert default.hidden[0].weight[:, 2:].abs().max() > 0  # the default init
+    assert (zeroed.hidden[0].weight[:, 2:] == 0).all()
+    assert zeroed.hidden[0].weight[:, :2].abs().max() > 0  # the x, y columns are not touched

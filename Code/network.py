@@ -24,6 +24,7 @@ class DisplacementMLP(nn.Module):
         hidden_dim: int = 50,
         num_hidden_layers: int = 3,
         zero_last_layer: bool = True,
+        zero_pattern_columns: bool = False,
         domain_size: tuple[float, float] = (1.0, 1.0),
     ):
         super().__init__()
@@ -41,9 +42,12 @@ class DisplacementMLP(nn.Module):
 
         if pattern_dim > 0:
             # The x, y columns get the (x, y)-only init (fan_in = 2) instead of the default 1/sqrt(fan_in)
-            # that a long pattern vector would shrink; the pattern columns keep the default init.
+            # that a long pattern vector would shrink; the pattern columns keep the default init, or start at zero
+            # with zero_pattern_columns (the way the networks made before 2026-12-13 started).
             with torch.no_grad():
                 linears[0].weight[:, :2] *= ((2 + pattern_dim) / 2) ** 0.5
+                if zero_pattern_columns:
+                    linears[0].weight[:, 2:] = 0.0
 
         if zero_last_layer:
             # Initial output is exactly zero everywhere -> flat configuration.

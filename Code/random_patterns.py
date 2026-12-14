@@ -28,6 +28,7 @@ def train_on_random_patterns(
     hidden_dim: int = 128,
     pattern_family: str = DEFAULT_FAMILY,
     snap_fraction: float = 0.25,
+    zero_pattern_columns: bool = False,
     log_every: int = 100,
     model: DisplacementMLP | None = None,
     on_snapshot=None,
@@ -47,7 +48,7 @@ def train_on_random_patterns(
     domain = knit_energy.domain_size(Nx=Nx, Ny=Ny)
     torch.manual_seed(seed)
     if model is None:
-        model = DisplacementMLP(pattern_dim=Ny * Nx, domain_size=domain, hidden_dim=hidden_dim, zero_last_layer=False)
+        model = DisplacementMLP(pattern_dim=Ny * Nx, domain_size=domain, hidden_dim=hidden_dim, zero_pattern_columns=zero_pattern_columns, zero_last_layer=False)
         with torch.no_grad():
             model.hidden[0].weight[:, :2] *= xy_init_scale  # first-layer weights of the x, y inputs
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
