@@ -2,7 +2,12 @@
 
   python report_figures/generated_patterns.py [--seed 1] [--width column|text] [--font-size 8] [--square-cells]
 
-Writes generated_patterns.pdf and .png to Figures/Report next to the Code folder. All the patterns share one colour scale,
+Writes generated_patterns.pdf and .png to Figures/Report next to the Code folder, and the 8 patterns themselves to
+Results/ReportFigures/generated_patterns/patterns.npy (8, Ny, Nx), row 0 at the bottom. Their ground truth (relaxed
+surfaces and energies, next to that file):
+  python experiments/relax_patterns.py ../Results/ReportFigures/generated_patterns/patterns.npy --run ../Results/Runs/2026_12_15_00_09_47
+
+All the patterns share one colour scale,
 symmetric around 0, with one horizontal colour bar above them. A cell is drawn at the stitch size (1.4 x 1.2), so the
 patterns have their physical proportions.
 
@@ -15,6 +20,7 @@ import argparse
 from pathlib import Path
 
 import matplotlib
+import numpy as np
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -75,6 +81,9 @@ out = Path(__file__).resolve().parents[2] / "Figures" / "Report"  # outside the 
 out.mkdir(parents=True, exist_ok=True)
 fig.savefig(out / "generated_patterns.pdf")  # no bbox_inches="tight": it would change the size
 fig.savefig(out / "generated_patterns.png", dpi=300)
+data = Path(__file__).resolve().parents[2] / "Results" / "ReportFigures" / "generated_patterns"  # outside the repo
+data.mkdir(parents=True, exist_ok=True)
+np.save(data / "patterns.npy", patterns)
 k = snapped_count(n, args.snap_fraction)
 print(f"saved {out / 'generated_patterns.pdf'}: {W:.3f} x {H:.3f} in, text {args.font_size:g} pt; seed {args.seed}, "
       f"{n - k} smooth, the last {k} snapped; colour scale -{limit:.2f} ... +{limit:.2f}")

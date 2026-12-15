@@ -28,6 +28,7 @@ HELP_HTML = """
 <tr><td>Align (key A)</td><td>move the whole shape rigidly back into the frame of the rest sheet</td></tr>
 <tr><td>Reset view (key V)</td><td>the starting camera</td></tr>
 <tr><td>Reset shape (key R)</td><td>the flat sheet with the default anchors</td></tr>
+<tr><td>Save state (ctrl + S)</td><td>write the start and suggested patterns, your surface, the handles, the network's surface and the camera to an .npz (for figures)</td></tr>
 <tr><td>Check with optimization (key C)</td><td>opens a new window that relaxes the shell energy from a flat sheet for the suggested pattern (soft values, as shown) and shows it next to the network's prediction; it takes a while</td></tr>
 <tr><td>Bending slider</td><td>0 is plain ARAP (creases are free); higher is smoother and stiffer</td></tr>
 </table>
@@ -48,6 +49,7 @@ class BackwardWindow(QtWidgets.QMainWindow):
         self.update = update
         self.gradient_view = None
         self.prediction_view = None
+        self.session = session
         self.view = SurfaceView(session, self.plotter)
         self.view.changed.append(self._sync)
         if update is None:  # no network, so nothing to send backwards: just the 3D view
@@ -120,6 +122,7 @@ class BackwardWindow(QtWidgets.QMainWindow):
             ("view", "Reset view", "V", False, self.view.reset_camera),
             ("reset", "Reset shape", "R", False, self.view.reset),
             ("check", "Check with optimization", "C", False, self._check_with_optimization),
+            ("save", "Save state", "Ctrl+S", False, self._save_state),
             ("help", "Help", "H", True, self._toggle_help),
         ):
             action = QtWidgets.QAction(label, self)
@@ -151,6 +154,31 @@ class BackwardWindow(QtWidgets.QMainWindow):
         right_spacer.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Preferred)
         bar.addWidget(right_spacer)
         self._sync()
+
+    def _save_state(self) -> None:
+        """Write what is on screen to an .npz chosen in a dialog, for making figures later. Positions are (vertices, 3);
+        the handles are parallel arrays (group -1: none); patterns are (Ny, Nx), row 0 at the bottom."""
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save state", "backward_state.npz", "NumPy archive (*.npz)")
+        if not path:
+            return
+        path = path if path.endswith(".npz") else path + ".npz"
+        session, mesh = self.session, self.session.mesh
+        vertices = sorted(session.handles)
+        camera = self.plotter.camera
+        state = dict(
+            surface=session.positions, rest=mesh.vertices, faces=mesh.faces, stitch_lines=mesh.stitch_lines, parameters=mesh.parameters,
+            handle_vertices=np.array(vertices, dtype=int), handle_targets=np.array([session.handles[v].target for v in vertices]).reshape(-1, 3),
+            handle_pinned=np.array([session.handles[v].pinned for v in vertices], dtype=bool),
+            handle_group=np.array([-1 if session.handles[v].group is None else session.handles[v].group for v in vertices], dtype=int),
+            bending=session.arap.bending, camera_position=np.array(camera.position), camera_focal_point=np.array(camera.focal_point),
+            camera_up=np.array(camera.up), camera_parallel=camera.parallel_projection, options=np.array(self.check_options),
+        )
+        if self.update is not None:
+            fit = self.update.fit
+            state.update(start_pattern=self.update.start, suggested_pattern=self.update.suggested, network_surface=self.update.prediction,
+                         regularization=self.update.regularization, fit=np.nan if fit is None else fit)
+        np.savez(path, **state)
+        self.statusBar().showMessage(f"saved the state to {path}")
 
     def _show_update(self, update: PatternUpdate) -> None:
         """Colour the heatmap with the suggested pattern: the start pattern plus the summed changes (blue: purl, red: knit)."""

@@ -17,7 +17,7 @@ class ForwardWindow(QtWidgets.QMainWindow):
     """Pattern to surface: paint the stitch pattern on the left, the network's surface for it is on the right.
 
     Paint with knit (+1), purl (-1) or any value k: click or drag over the cells. The toolbar can send the pattern to the
-    optimization check, which relaxes the thin shell from a flat sheet in a window of its own.
+    optimization check, which relaxes the thin shell from a flat sheet in a window of its own, and save the pattern as .npy.
     """
 
     def __init__(self, model, mesh: GridMesh, stitches: tuple[int, int], stitch_size: tuple[float, float], check_options: list[str]):
@@ -90,6 +90,7 @@ class ForwardWindow(QtWidgets.QMainWindow):
             ("fill", "Fill all", "F", self.fill),
             ("view", "Reset view", "V", lambda: self.plotter.reset_camera()),
             ("check", "Check with optimization", "C", self.check_with_optimization),
+            ("save", "Save pattern", "S", self.save_pattern),
         ):
             action = QtWidgets.QAction(label, self)
             action.setShortcut(QtGui.QKeySequence(shortcut))
@@ -130,6 +131,14 @@ class ForwardWindow(QtWidgets.QMainWindow):
     def check_with_optimization(self) -> None:
         path = start_check_window(self.pattern, self.check_options)
         self.statusBar().showMessage(f"started the optimization for this pattern in a new window ({path})")
+
+    def save_pattern(self) -> None:
+        """Write the pattern to an .npy file chosen in a dialog: an (Ny, Nx) array, row 0 at the bottom, as check_app and the report figures read it."""
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save pattern", "pattern.npy", "NumPy array (*.npy)")
+        if path:
+            path = path if path.endswith(".npy") else path + ".npy"
+            np.save(path, self.pattern)
+            self.statusBar().showMessage(f"saved the pattern to {path}")
 
     def _show(self) -> None:
         """Redraw the heatmap and ask the network for the surface of the current pattern."""
