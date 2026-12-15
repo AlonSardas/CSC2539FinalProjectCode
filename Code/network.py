@@ -1,3 +1,5 @@
+import math
+
 import torch
 import torch.nn as nn
 
@@ -62,6 +64,30 @@ class DisplacementMLP(nn.Module):
                 pattern = pattern.expand(xy.shape[0], -1)
             inputs = torch.cat([inputs, pattern], dim=1)
         return self.out(self.hidden(inputs))
+
+    def pattern_jacobian(self, xy: torch.Tensor, pattern: torch.Tensor) -> torch.Tensor:
+        """d forward(xy, pattern) / d pattern at every point: (N, 3, pattern_dim), for a fixed pattern (pattern_dim,).
+
+        The chain rule written out layer by layer, starting from the output: each point carries a (3 x width) matrix,
+        A <- (A * gelu'(z)) W for every hidden layer, and the pattern columns of the first layer's W end it. With 3 outputs
+        and many pattern inputs this is far cheaper than autograd's Jacobian (one backward pass per output row) or a
+        forward-mode one (a tangent per pattern entry).
+        """
+        with torch.no_grad():
+            h = torch.cat([xy / self.domain_size, pattern.expand(xy.shape[0], -1)], dim=1)
+            linears, slopes = [], []
+            for layer in self.hidden:
+                if isinstance(layer, nn.Linear):
+                    z = layer(h)
+                    linears.append(layer)
+                else:
+                    assert isinstance(layer, nn.GELU) and layer.approximate == "none"
+                    slopes.append(0.5 * (1 + torch.erf(z / math.sqrt(2))) + z * torch.exp(-0.5 * z * z) / math.sqrt(2 * math.pi))
+                    h = layer(z)
+            A = self.out.weight.expand(xy.shape[0], -1, -1)
+            for layer, slope in zip(linears[::-1], slopes[::-1]):
+                A = torch.matmul(A * slope[:, None, :], layer.weight)
+            return A[:, :, 2:]
 
     def surface(self, pattern: torch.Tensor):
         """The surface R(x, y) = (x, y, 0) + u(x, y) as a function of xy only, where

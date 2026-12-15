@@ -26,3 +26,12 @@ def test_the_pattern_columns_start_at_zero_only_when_asked():
     assert default.hidden[0].weight[:, 2:].abs().max() > 0  # the default init
     assert (zeroed.hidden[0].weight[:, 2:] == 0).all()
     assert zeroed.hidden[0].weight[:, :2].abs().max() > 0  # the x, y columns are not touched
+
+
+def test_the_pattern_jacobian_is_autograds():
+    torch.manual_seed(0)
+    model = DisplacementMLP(pattern_dim=9, hidden_dim=16, zero_last_layer=False, domain_size=(4.2, 3.6)).double()
+    xy = torch.rand(30, 2, dtype=torch.float64) * 4
+    pattern = torch.rand(9, dtype=torch.float64) * 2 - 1
+    expected = torch.func.jacfwd(lambda s: model(xy, s))(pattern).detach()
+    assert torch.allclose(model.pattern_jacobian(xy, pattern), expected, atol=1e-12)

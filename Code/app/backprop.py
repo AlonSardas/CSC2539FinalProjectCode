@@ -19,10 +19,11 @@ class PatternUpdate:
     about 40 times less to the pattern in x and y than in z). The result is exact up to the linear assumption; `fit` says how
     much of the displacement the pattern can produce at all.
 
-    The pattern is fixed, so J and the matrix P = (J^T J + lambda I)^-1 J^T are computed once, and every update is one
-    matrix-vector product, dp = P u. The sum of the changes is the change of the sum, so `total` is P applied to the whole
-    displacement from the start, and a reset brings it back to zero. `suggested` is the start pattern plus the total.
-    Use it as a listener of a DeformationTracker.
+    J depends on the pattern (the network is non-linear in it), so every update linearizes at the current suggested pattern:
+    J and P = (J^T J + lambda I)^-1 J^T are recomputed there (a few milliseconds: `DisplacementMLP.pattern_jacobian`), then
+    dp = P u. This is a Gauss-Newton-like walk along the user's edits, so the suggested pattern depends on the path of the
+    edits, not only on the total displacement. `total` is the sum of the steps and `suggested` the start pattern plus the
+    total; a reset of the shape brings it back to the start pattern. Use it as a listener of a DeformationTracker.
     """
 
     def __init__(self, model: DisplacementMLP, parameters: np.ndarray, pattern: np.ndarray, regularization: float = 0.1):
@@ -31,15 +32,24 @@ class PatternUpdate:
         self.start = np.array(pattern, dtype=float)
         self.shape = self.start.shape
         self.xy = torch.as_tensor(parameters, dtype=torch.float64)
-        s0 = torch.as_tensor(self.start, dtype=torch.float64).flatten()
-        self.jacobian = torch.autograd.functional.jacobian(lambda s: model(self.xy, s), s0, vectorize=True).numpy().reshape(-1, s0.numel())  # (3n, stitches)
-        self.pseudo_inverse = np.linalg.solve(self.jacobian.T @ self.jacobian + regularization * np.eye(s0.numel()), self.jacobian.T)  # (stitches, 3n)
-        self.displacement = np.zeros((len(parameters), 3))  # the sum of the fields u since the start
         self.start_surface = predicted_positions(model, self.parameters, self.start)  # what the network gives for the start pattern
-        self.prediction = self.start_surface.copy()  # what it gives for the suggested pattern
+        self._back_to_start()
+        self.listeners: list = []  # functions f(pattern_update), called after every field
+
+    def _back_to_start(self) -> None:
+        self.displacement = np.zeros((len(self.parameters), 3))  # the sum of the fields u since the start
+        self.linear = np.zeros(self.displacement.size)  # the sum of the steps' first-order surface changes, J_k dp_k
+        self.prediction = self.start_surface.copy()  # what the network gives for the suggested pattern
         self.last = np.zeros(self.shape)  # the change for the last field
         self.total = np.zeros(self.shape)  # the sum over all the fields since the start
-        self.listeners: list = []  # functions f(pattern_update), called after every field
+        self._linearize()
+
+    def _linearize(self) -> None:
+        """J and P at the current suggested pattern. All in torch: numpy's BLAS right after torch's threads is ~20 times slower here."""
+        s = torch.as_tensor(self.suggested, dtype=torch.float64).flatten()
+        J = self.model.pattern_jacobian(self.xy, s).reshape(-1, s.numel())  # (3n, stitches)
+        P = torch.linalg.solve(J.T @ J + self.regularization * torch.eye(s.numel(), dtype=J.dtype), J.T)  # (stitches, 3n)
+        self.jacobian, self.pseudo_inverse = J.numpy(), P.numpy()
 
     @property
     def suggested(self) -> np.ndarray:
@@ -48,11 +58,11 @@ class PatternUpdate:
 
     @property
     def fit(self) -> float | None:
-        """How much of the user's displacement the suggested pattern produces, to first order: 1 - |J dp - u| / |u| (None before any change)."""
+        """How much of the user's displacement the suggested pattern produces, to first order: 1 - |sum_k J_k dp_k - u| / |u| (None before any change)."""
         size = np.linalg.norm(self.displacement)
         if size < 1e-9:
             return None
-        return max(0.0, 1.0 - float(np.linalg.norm(self.jacobian @ self.total.reshape(-1) - self.displacement.reshape(-1))) / size)
+        return max(0.0, 1.0 - float(np.linalg.norm(self.linear - self.displacement.reshape(-1))) / size)
 
     @property
     def actual_fit(self) -> float | None:
@@ -63,20 +73,27 @@ class PatternUpdate:
         return max(0.0, 1.0 - float(np.linalg.norm((self.prediction - self.start_surface) - self.displacement)) / size)
 
     def solve(self, u: np.ndarray) -> np.ndarray:
-        """dp = (J^T J + lambda I)^-1 J^T u for a displacement field u (n, 3): the (Ny, Nx) change of the pattern."""
+        """dp = (J^T J + lambda I)^-1 J^T u for a displacement field u (n, 3), J at the current suggested pattern: the (Ny, Nx) change of the pattern."""
         return (self.pseudo_inverse @ np.asarray(u, dtype=float).reshape(-1)).reshape(self.shape)
 
     def backward(self, u: np.ndarray) -> np.ndarray:
-        """J^T u, the gradient of <u, f(s)> with respect to s (one backward pass): the direction, not the size, of dp."""
-        s = torch.as_tensor(self.start, dtype=torch.float64).flatten().requires_grad_(True)
+        """J^T u at the current suggested pattern, the gradient of <u, f(s)> with respect to s (one backward pass): the direction, not the size, of dp."""
+        s = torch.as_tensor(self.suggested, dtype=torch.float64).flatten().requires_grad_(True)
         gradient, = torch.autograd.grad(self.model(self.xy, s), s, grad_outputs=torch.as_tensor(u, dtype=torch.float64))
         return gradient.numpy().reshape(self.shape)
 
     def __call__(self, deformation: Deformation) -> None:
-        self.last = self.solve(deformation.u)
-        self.total = self.total + self.last
-        self.displacement = self.displacement + deformation.u
-        self.prediction = predicted_positions(self.model, self.parameters, self.suggested)
+        if deformation.event == "reset":  # the shape is back at rest, so the pattern goes back to the start pattern
+            previous = self.total
+            self._back_to_start()
+            self.last = -previous
+        else:
+            self.last = self.solve(deformation.u)  # J and P are at the current suggested pattern
+            self.linear = self.linear + self.jacobian @ self.last.reshape(-1)
+            self.total = self.total + self.last
+            self.displacement = self.displacement + deformation.u
+            self.prediction = predicted_positions(self.model, self.parameters, self.suggested)
+            self._linearize()  # J and P at the new suggested pattern, ready for the next field
         for listener in self.listeners:
             listener(self)
 

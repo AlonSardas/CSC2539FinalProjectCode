@@ -61,18 +61,36 @@ def test_changes_add_up_and_a_reset_brings_the_total_back_to_zero():
     session = DeformSession(mesh, anchors=3)
     tracker = DeformationTracker(session)
     tracker.listeners.append(update)
-    called = []
+    called, steps = [], []
     update.listeners.append(called.append)
+    update.listeners.append(lambda u: steps.append(u.last.copy()))
     session.begin_drag(len(mesh.vertices) // 2)
     for height in (0.1, 0.2, 0.3):
         session.drag([0, 0, height])
     session.end_drag()
     assert len(called) == 3 and np.abs(update.total).max() > 1e-6
-    assert np.allclose(update.total, update.solve(tracker.total)) and np.allclose(update.suggested, pattern + update.total)  # the sum of the steps = the change for the whole displacement
+    assert np.allclose(update.total, sum(steps)) and np.allclose(update.suggested, pattern + update.total)
     assert "backward" in describe_update(update) and 0 <= update.fit <= 1
     session.reset()
     assert np.abs(update.total).max() < 1e-9
     assert update.fit is None and "back at the start" in describe_update(update)  # the printer must cope with no fit after a reset
+
+
+def test_every_step_linearizes_at_the_current_suggested_pattern():
+    model, mesh, pattern, update = make(regularization=1e-6)
+    xy = torch.as_tensor(mesh.parameters)
+    at = lambda p: torch.func.jacfwd(lambda s: model(xy, s))(torch.as_tensor(p).flatten()).detach().numpy().reshape(-1, p.size)
+    start_jacobian = update.jacobian.copy()
+    u = np.random.default_rng(3).normal(scale=0.05, size=(len(mesh.vertices), 3))
+    expected_first = np.linalg.solve(start_jacobian.T @ start_jacobian + 1e-6 * np.eye(pattern.size), start_jacobian.T) @ u.reshape(-1)
+    update(Deformation("drag", [0], u))
+    assert np.allclose(update.last.reshape(-1), expected_first)  # the first step uses J at the start pattern
+    assert np.allclose(update.jacobian, at(update.suggested)) and not np.allclose(update.jacobian, start_jacobian)
+    before = update.jacobian.copy()
+    update(Deformation("drag", [0], u))
+    expected_second = np.linalg.solve(before.T @ before + 1e-6 * np.eye(pattern.size), before.T) @ u.reshape(-1)
+    assert np.allclose(update.last.reshape(-1), expected_second)  # the second uses J where the first step ended
+    assert np.allclose(update.linear, start_jacobian @ expected_first + before @ expected_second)  # fit's first-order change is the steps' sum
 
 
 def test_fit_says_how_much_of_the_displacement_the_pattern_can_produce():
