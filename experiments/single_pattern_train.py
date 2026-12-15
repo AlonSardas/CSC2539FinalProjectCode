@@ -113,7 +113,7 @@ if __name__ == "__main__":
     parser.add_argument("--dtype", choices=["float64", "float32"], default="float64")
     parser.add_argument("--seed", type=int, default=0, help="random seed of the network initialization and the Sobol points")
     parser.add_argument("--shift-weight", type=float, default=0.0, help="Adam: weight of the penalty on the mean displacement (pins translation)")
-    parser.add_argument("--tilt-weight", type=float, default=0.0, help="Adam: weight of the penalty on the mean unit normal minus z (pins rotation)")
+    parser.add_argument("--tilt-weight", type=float, default=0.0, help="Adam: weight of the penalty on the direction of the mean unit normal minus z (pins the tilt)")
     parser.add_argument("--spin-weight", type=float, default=0.0, help="Adam: weight of the penalty on the mean spin about z (pins in-plane rotation)")
     parser.add_argument("--xy-init-scale", type=float, default=1.0, help="extra factor on the initial first-layer weights of the x, y inputs (pattern network)")
     parser.add_argument("--xy-only", action="store_true", help="network takes only (x, y), not the pattern")

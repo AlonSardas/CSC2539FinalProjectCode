@@ -6,6 +6,7 @@ import torch
 from neuralstitches.energy import KnitShellMaterial
 from neuralstitches.network import DisplacementMLP
 from neuralstitches.pattern_fields import DEFAULT_FAMILY, sample_field_pattern, sample_snapped_pattern, snapped_count
+from neuralstitches.train import rigid_mode_penalty
 from neuralstitches.utils.ioutils import log_progress
 
 
@@ -34,6 +35,10 @@ def train_on_random_patterns(
     model: DisplacementMLP | None = None,
     on_snapshot=None,
     snapshot_every: int = 0,
+    shift_weight: float = 0.0,
+    tilt_weight: float = 0.0,
+    spin_weight: float = 0.0,
+    penalties: list | None = None,
 ):
     """Train one network on a stream of random patterns (see pattern_fields) with Adam.
 
@@ -43,7 +48,10 @@ def train_on_random_patterns(
     the x, y inputs are multiplied by `xy_init_scale`, hidden layers of hidden_dim units; the patterns are of pattern_family, a snap_fraction of each batch snapped to +-1, see pattern_fields; fixed_patterns, a tensor (n, Ny, Nx), replaces the random patterns by those, in every step). With snapshot_every > 0, on_snapshot(step, model,
     history) is called at the start and every that many steps.
     The learning rate is constant (lr), or with lr_final it decays smoothly from lr to lr_final over the run (cosine).
-    Returns the trained model and the history: the mean energy of the batch at each step.
+    The energy cannot see rigid motions of the sheet; shift_weight, tilt_weight and spin_weight add train.rigid_mode_penalty
+    (mean displacement, mean unit normal - z, spin about the sheet center), averaged over the batch, to the loss (default 0: none).
+    The penalty of each step is appended to `penalties`, when a list is given.
+    Returns the trained model and the history: the mean energy of the batch at each step (without the penalty).
     """
     Ny, Nx = size
     domain = knit_energy.domain_size(Nx=Nx, Ny=Ny)
@@ -80,9 +88,15 @@ def train_on_random_patterns(
                 group["lr"] = cosine_lr(step, n_steps, lr, lr_final)
         optimizer.zero_grad()
         loss = knit_energy.compute_total_energies(model, xy, patterns).mean()
-        loss.backward()
+        penalty = loss.new_zeros(())
+        if shift_weight or tilt_weight or spin_weight:
+            center = (domain[0] / 2, domain[1] / 2)
+            penalty = torch.stack([rigid_mode_penalty(model, p, xy, shift_weight, tilt_weight, spin_weight, center) for p in patterns]).mean()
+        (loss + penalty).backward()
         optimizer.step()
         history.append(loss.item())
+        if penalties is not None:
+            penalties.append(penalty.item())
         if (step + 1) % log_every == 0 or step + 1 == n_steps:
             log_progress("step", step + 1, n_steps, history[-1], start)
         if on_snapshot and snapshot_every and (step + 1) % snapshot_every == 0:

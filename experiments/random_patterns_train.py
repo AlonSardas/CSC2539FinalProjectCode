@@ -49,13 +49,17 @@ def main(args):
     fixed_patterns = torch.load(Path(args.fixed_patterns) / "patterns.pt").cpu() if args.fixed_patterns else None  # (n, Ny, Nx)
     if fixed_patterns is not None:
         print(f"training only on the {len(fixed_patterns)} patterns of {args.fixed_patterns}", flush=True)
+    penalties = []  # the rigid-mode penalty of every step (all 0 without the weights)
     model, history = train_on_random_patterns(
         material, n_steps=args.steps, n_patterns=args.patterns_per_step, n_points=args.points, lr=args.lr, lr_final=args.lr_final, seed=args.seed,
         size=(args.size, args.size), xy_init_scale=args.xy_init_scale, hidden_dim=args.hidden_dim, pattern_family=args.pattern_family, snap_fraction=args.snap_fraction, zero_pattern_columns=args.zero_pattern_columns, fixed_patterns=fixed_patterns, snapshot_every=args.snapshot_every, on_snapshot=on_snapshot,
+        shift_weight=args.shift_weight, tilt_weight=args.tilt_weight, spin_weight=args.spin_weight, penalties=penalties,
     )
     if not args.snapshot_every or args.steps % args.snapshot_every:
         on_snapshot(args.steps, model, history)  # the last step is always saved
     (run_dir / "history.json").write_text(json.dumps(history))
+    if args.shift_weight or args.tilt_weight or args.spin_weight:
+        (run_dir / "penalties.json").write_text(json.dumps(penalties))
     torch.save(cpu_state(model.state_dict()), run_dir / "final_model.pt")
     print("saved", run_dir)
     if args.device.startswith("cuda"):
@@ -78,6 +82,9 @@ if __name__ == "__main__":
     parser.add_argument("--snap-fraction", type=float, default=0.25, help="the share of every batch of patterns that is snapped to knit / purl (+1 / -1): 0.25 is 2 of 8; 0 for none")
     parser.add_argument("--zero-pattern-columns", action="store_true", help="start the first-layer weights of the pattern inputs at zero (the networks made before 2026-12-13 did)")
     parser.add_argument("--fixed-patterns", default=None, help="a benchmark folder: train only on its evaluation patterns (all of them in every step), an overfitting test of what the network can reach")
+    parser.add_argument("--shift-weight", type=float, default=0.0, help="weight of the penalty on the mean displacement (pins translation); 0: none")
+    parser.add_argument("--tilt-weight", type=float, default=0.0, help="weight of the penalty on the direction of the mean unit normal minus z (pins the tilt); 0: none")
+    parser.add_argument("--spin-weight", type=float, default=0.0, help="weight of the penalty on the mean spin about z around the sheet center; 0: none")
     parser.add_argument("--snapshot-every", type=int, default=1000)
     parser.add_argument("--threads", type=int, default=1, help="torch CPU threads (the pattern generation is tiny: 1 is fastest)")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")

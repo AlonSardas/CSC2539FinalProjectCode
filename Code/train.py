@@ -140,9 +140,11 @@ def rigid_mode_penalty(
 ) -> torch.Tensor:
     """Weak penalty on the rigid motions the energy cannot see, evaluated at the points xy.
 
-    shift_weight * |mean displacement|^2 pins the translation; tilt_weight * |mean unit normal - z|^2
-    pins the tilt (the flat sheet has normal z); spin_weight * |mean((x - cx) uy - (y - cy) ux)|^2 pins
-    the spin about z (the center (cx, cy) is the sheet center).
+    shift_weight * |mean displacement|^2 pins the translation; tilt_weight * |d - z|^2, with d the mean unit normal
+    divided by its length, pins the tilt (the flat sheet has normal z); spin_weight * |mean((x - cx) uy - (y - cy) ux)|^2
+    pins the spin about z (the center (cx, cy) is the sheet center).
+    A rigid motion brings each term to zero, so none of them favours one shape over another. The mean unit normal is
+    shorter than 1 on a curved surface; |mean unit normal - z|^2 without the division could only reach zero for a flat one.
     """
     penalty = xy.new_zeros(())
     if shift_weight:
@@ -154,7 +156,8 @@ def rigid_mode_penalty(
         penalty = penalty + spin_weight * (c[:, 0] * u[:, 1] - c[:, 1] * u[:, 0]).mean().pow(2)
     if tilt_weight:
         z = torch.tensor([0.0, 0.0, 1.0], dtype=xy.dtype, device=xy.device)
-        penalty = penalty + tilt_weight * (mean_unit_normal(model.surface(pattern), xy) - z).pow(2).sum()
+        n = mean_unit_normal(model.surface(pattern), xy)
+        penalty = penalty + tilt_weight * (n / (n.norm() + 1e-12) - z).pow(2).sum()
     return penalty
 
 
