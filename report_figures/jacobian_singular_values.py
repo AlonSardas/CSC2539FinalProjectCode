@@ -25,8 +25,9 @@ import numpy as np
 PROJECT = Path(__file__).resolve().parents[2]
 RUN = PROJECT / "Results" / "Runs" / "2026_12_15_00_09_47"  # the network of the report
 WIDTH = (6.875 - 0.3125) / 2  # inches: one column of cvpr.sty
-HEIGHT = 0.62 * WIDTH  # inches
-FONT_SIZE = 8  # points on the page, as the other report figures
+HEIGHT = 1.2  # inches
+FONT_SIZE = 9  # points on the page: the caption size of the template
+LEGEND_SIZE = 7.5  # points
 SHOWN = ["zero"] + [f"patterns[{i}]" for i in range(8)]  # entries of the json: the zero pattern and the generated-patterns figure's 8
 OUT = PROJECT / "Figures" / "Report"  # outside the repo
 
@@ -46,7 +47,7 @@ ax.plot(np.arange(1, len(s) + 1), s, color="C0", linewidth=1.4, label="zero patt
 ax.axhline(np.sqrt(lam), color="C3", linestyle="--", linewidth=0.9, label=rf"$\sqrt{{\lambda}}$ = {np.sqrt(lam):.2f}")
 ax.set(xlabel="index", ylabel=r"$\sigma$", xlim=(1, len(s)), ylim=(0, None))
 ax.tick_params(length=2, pad=2)
-ax.legend(frameon=False, handlelength=1.6, borderaxespad=0.3)
+ax.legend(loc="upper right", fontsize=LEGEND_SIZE, frameon=False, handlelength=1.6, borderaxespad=0.3)
 fig.tight_layout(pad=0.2)
 OUT.mkdir(parents=True, exist_ok=True)
 fig.savefig(OUT / "jacobian_singular_values.pdf")  # no bbox_inches="tight": it would change the size
