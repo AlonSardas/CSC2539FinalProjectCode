@@ -3,8 +3,8 @@
   python -m neuralstitches.app.backward_app [--run RUN_FOLDER] [--snapshot STEP] [--flat] [--refine 2] [--bending 1] [--anchors 5]
 
 The window shows the stitch pattern (all 0, a flat pattern) on the left and, on the right, the surface that the network of the run
-predicts for it, on a mesh of the sheet. The network is the 4096-point run with the decaying learning rate (the default run, see
-DEFAULT_RUN); --run takes another run folder, --flat starts without a network, as a flat sheet.
+predicts for it, on a mesh of the sheet. The network is the report's run, ../Results/Runs/2026_12_15_00_09_47 (DEFAULT_RUN in
+neuralstitches.app.common); --run takes another run folder, --flat starts without a network, as a flat sheet.
 """
 import argparse
 import faulthandler
