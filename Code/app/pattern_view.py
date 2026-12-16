@@ -13,6 +13,7 @@ class PatternView(QtWidgets.QWidget):
 
     KNIT_PURL = ("+1  knit", "0", "-1  purl")
     cell_picked = QtCore.Signal(int, int)  # (row, column) of the cell under the mouse while the left button is down; only if paintable
+    stroke_started = QtCore.Signal()  # the left button went down: a new click or drag begins; only if paintable
 
     def __init__(self, pattern: np.ndarray, stitch_size: tuple[float, float] = (1.4, 1.2), value_range: tuple[float, float] = (-1.0, 1.0),
                  tick_labels: tuple[str, str, str] = KNIT_PURL, parent=None):
@@ -68,6 +69,8 @@ class PatternView(QtWidgets.QWidget):
                 self.cell_picked.emit(*cell)
 
     def mousePressEvent(self, event) -> None:
+        if self.paintable and event.button() == QtCore.Qt.LeftButton:
+            self.stroke_started.emit()
         self._pick(event)
 
     def mouseMoveEvent(self, event) -> None:

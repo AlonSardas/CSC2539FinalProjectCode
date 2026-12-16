@@ -11,7 +11,8 @@ sqrt(lambda) as a dashed line. Prints, per pattern, the number of directions abo
 sqrt(lambda) and sum s^2 / (s^2 + lambda), for checking the text.
 
 Writes jacobian_singular_values.pdf and .png to Figures/Report next to the Code folder, at its final size in the report
-(one column of the CVPR template, 3.28 in), in the report's font (Nimbus Roman, as pdflatex's times) at FONT_SIZE points.
+(half a column of the CVPR template), in the report's font (Nimbus Roman, as pdflatex's times) at FONT_SIZE points. No
+legend: the caption names the lines (blue: zero pattern, grey: the 8 generated patterns, dashed red: sqrt(lambda)).
 """
 import json
 from pathlib import Path
@@ -24,10 +25,11 @@ import numpy as np
 
 PROJECT = Path(__file__).resolve().parents[2]
 RUN = PROJECT / "Results" / "Runs" / "2026_12_15_00_09_47"  # the network of the report
-WIDTH = (6.875 - 0.3125) / 2  # inches: one column of cvpr.sty
-HEIGHT = 1.2  # inches
-FONT_SIZE = 9  # points on the page: the caption size of the template
-LEGEND_SIZE = 7.5  # points
+WIDTH = 1.6  # inches: half a column of cvpr.sty
+HEIGHT = 1.4  # inches
+FONT_SIZE = 7.5  # points on the page
+AXES_BOTTOM = 0.33  # inches from the bottom of the figure to the axes box: room for the ticks and the x label
+AXES_HEIGHT = 0.9  # inches: the same box height and bottom as jacobian_column.py, so the two panels line up
 SHOWN = ["zero"] + [f"patterns[{i}]" for i in range(8)]  # entries of the json: the zero pattern and the generated-patterns figure's 8
 OUT = PROJECT / "Figures" / "Report"  # outside the repo
 
@@ -41,14 +43,15 @@ assert len(others) == len(SHOWN) - 1, "pattern_jacobian_svd.json lacks some of S
 zero = next(e for e in data["patterns"] if e["pattern"] == "zero")
 for i, entry in enumerate(others):
     s = np.array(entry["singular_values"])
-    ax.plot(np.arange(1, len(s) + 1), s, color="0.65", linewidth=0.6, label=f"generated patterns ({len(others)})" if i == 0 else None)
+    ax.plot(np.arange(1, len(s) + 1), s, color="0.65", linewidth=0.6)
 s = np.array(zero["singular_values"])
-ax.plot(np.arange(1, len(s) + 1), s, color="C0", linewidth=1.4, label="zero pattern (the app's start)")
-ax.axhline(np.sqrt(lam), color="C3", linestyle="--", linewidth=0.9, label=rf"$\sqrt{{\lambda}}$ = {np.sqrt(lam):.2f}")
+ax.plot(np.arange(1, len(s) + 1), s, color="C0", linewidth=1.4)
+ax.axhline(np.sqrt(lam), color="C3", linestyle="--", linewidth=0.9)
 ax.set(xlabel="index", ylabel=r"$\sigma$", xlim=(1, len(s)), ylim=(0, None))
 ax.tick_params(length=2, pad=2)
-ax.legend(loc="upper right", fontsize=LEGEND_SIZE, frameon=False, handlelength=1.6, borderaxespad=0.3)
 fig.tight_layout(pad=0.2)
+left, _, width, _ = ax.get_position().bounds  # tight_layout sets the left and right; the box's bottom and height are fixed
+ax.set_position([left, AXES_BOTTOM / HEIGHT, width, AXES_HEIGHT / HEIGHT])
 OUT.mkdir(parents=True, exist_ok=True)
 fig.savefig(OUT / "jacobian_singular_values.pdf")  # no bbox_inches="tight": it would change the size
 fig.savefig(OUT / "jacobian_singular_values.png", dpi=300)

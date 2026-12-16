@@ -16,7 +16,8 @@ VALUE_RANGE = 10.0  # the largest value the paint box accepts
 class ForwardWindow(QtWidgets.QMainWindow):
     """Pattern to surface: paint the stitch pattern on the left, the network's surface for it is on the right.
 
-    Paint with knit (+1), purl (-1) or any value k: click or drag over the cells. The toolbar can send the pattern to the
+    Paint with knit (+1), purl (-1) or any value k: click or drag over the cells. In flip mode a click turns a knit cell
+    (any value > 0) into purl (-1) and any other cell into knit (+1); a drag flips each cell it passes once. The toolbar can send the pattern to the
     optimization check, which relaxes the thin shell from a flat sheet in a window of its own, and save the pattern as .npy.
     """
 
@@ -27,17 +28,18 @@ class ForwardWindow(QtWidgets.QMainWindow):
         self.setStyleSheet(STYLE)
         self.model, self.mesh, self.check_options = model, mesh, check_options
         self.pattern = np.zeros((stitches[1], stitches[0]))  # the starting pattern is flat
+        self.flipped = set()  # the cells flipped since the left button went down
 
         # left: what to paint with, and the pattern
         left = QtWidgets.QWidget()
         left_layout = QtWidgets.QVBoxLayout(left)
-        title = QtWidgets.QLabel("Stitch pattern  (click or drag to paint)")
+        title = QtWidgets.QLabel("Stitch pattern  (click or drag to paint, or to flip in flip mode)")
         title.setStyleSheet("font-size: 15px; font-weight: 600;")
         left_layout.addWidget(title)
         self.modes = {}
         group = QtWidgets.QButtonGroup(self)
         row = QtWidgets.QHBoxLayout()
-        for name, label in (("knit", "Knit  (+1)"), ("purl", "Purl  (-1)"), ("value", "Value k")):
+        for name, label in (("knit", "Knit  (+1)"), ("purl", "Purl  (-1)"), ("value", "Value k"), ("flip", "Flip  knit/purl")):
             button = QtWidgets.QRadioButton(label)
             group.addButton(button)
             self.modes[name] = button
@@ -49,13 +51,14 @@ class ForwardWindow(QtWidgets.QMainWindow):
         self.value_box.setDecimals(2)
         self.value_box.setValue(0.5)
         self.value_box.valueChanged.connect(lambda _v: self.modes["value"].setChecked(True))
-        row.addWidget(self.value_box)
+        row.insertWidget(3, self.value_box)  # next to its button, before Flip
         row.addStretch(1)
         left_layout.addLayout(row)
         self.heatmap = PatternView(self.pattern, stitch_size)
         self.heatmap.outside_colors = (ABOVE, BELOW)
         self.heatmap.paintable = True
         self.heatmap.cell_picked.connect(self.paint)
+        self.heatmap.stroke_started.connect(self.flipped.clear)
         left_layout.addWidget(self.heatmap, 1)
         self.range_label = QtWidgets.QLabel()
         self.range_label.setWordWrap(True)
@@ -99,7 +102,7 @@ class ForwardWindow(QtWidgets.QMainWindow):
             bar.addAction(action)
             self.actions[name] = action
         bar.addWidget(spacers[1])
-        for key, mode in (("K", "knit"), ("P", "purl"), ("N", "value")):  # keys that switch what is painted
+        for key, mode in (("K", "knit"), ("P", "purl"), ("N", "value"), ("T", "flip")):  # keys that switch what is painted
             action = QtWidgets.QAction(self)
             action.setShortcut(QtGui.QKeySequence(key))
             action.triggered.connect(lambda _checked=False, m=mode: self.modes[m].setChecked(True))
@@ -115,6 +118,12 @@ class ForwardWindow(QtWidgets.QMainWindow):
         return float(self.value_box.value())
 
     def paint(self, row: int, column: int) -> None:
+        if self.modes["flip"].isChecked():
+            if (row, column) not in self.flipped:
+                self.flipped.add((row, column))
+                self.pattern[row, column] = -1.0 if self.pattern[row, column] > 0 else 1.0
+                self._show()
+            return
         value = self.paint_value()
         if self.pattern[row, column] != value:
             self.pattern[row, column] = value
@@ -125,7 +134,11 @@ class ForwardWindow(QtWidgets.QMainWindow):
         self._show()
 
     def fill(self) -> None:
-        self.pattern[:] = self.paint_value()
+        """Fill every cell with the paint value; in flip mode, flip every cell."""
+        if self.modes["flip"].isChecked():
+            self.pattern[:] = np.where(self.pattern > 0, -1.0, 1.0)
+        else:
+            self.pattern[:] = self.paint_value()
         self._show()
 
     def check_with_optimization(self) -> None:
